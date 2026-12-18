@@ -1509,7 +1509,7 @@ def test_row_sample_uses_the_dialect_row_limit() -> None:
     )
 
     assert connector.execute.call_args_list[0][0][0] == (
-        'SELECT * FROM "SALES"."ORDERS" FETCH FIRST 1000 ROWS ONLY'
+        'SELECT * FROM (SELECT * FROM "SALES"."ORDERS") WHERE ROWNUM <= 1000'
     )
 
 
@@ -1520,7 +1520,7 @@ def test_distinct_probe_uses_the_dialect_row_limit() -> None:
 
     _distinct_values_if_low_cardinality(connector, '"SALES"."ORDERS"', "STATUS", 25)
 
-    assert connector.execute.call_args.args[0].endswith("FETCH FIRST 26 ROWS ONLY")
+    assert connector.execute.call_args.args[0].endswith(") WHERE ROWNUM <= 26")
 
 
 def test_key_value_probe_uses_the_dialect_row_limit() -> None:
@@ -1530,8 +1530,9 @@ def test_key_value_probe_uses_the_dialect_row_limit() -> None:
 
     probe_ascending_distinct_values(connector, "SALES", "ORDERS", "ID")
 
+    # The ORDER BY stays inside the wrapped query, ahead of the ROWNUM cap.
     assert connector.execute.call_args.args[0].endswith(
-        'ORDER BY "ID" FETCH FIRST 20 ROWS ONLY'
+        'ORDER BY "ID") WHERE ROWNUM <= 20'
     )
 
 

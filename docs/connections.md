@@ -52,6 +52,7 @@ The URL scheme selects the connector:
 | BigQuery      | `bigquery://`               | yes           |
 | Apache Kyuubi | `kyuubi://`                 | yes           |
 | HeavyDB       | `heavydb://`                | yes           |
+| Tibero        | `tibero://`                 | yes           |
 | DuckDB        | `duckdb://`                 | no            |
 | SQLite        | `sqlite://`                 | no            |
 
@@ -101,6 +102,34 @@ downgrading:
 2. Remove any `bigquery://` entries from `CONNECTION_STRINGS`.
 
 After upgrading again, recreate the connections and re-ingest them.
+
+### Tibero
+
+Tibero is reached through its JDBC driver, which the image does not include:
+Tibero's licence does not allow redistributing it. Before adding a Tibero
+connection, make the driver available to the backend and the ingestion service:
+
+1. Copy `tibero6-jdbc.jar` (or `tibero7-jdbc.jar`) from `$TB_HOME/client/lib/jar`
+   on a machine with the Tibero client.
+2. Start the stack with the Tibero override. It mounts the jar into the backend
+   and ingestion containers at `/opt/tibero/tibero-jdbc.jar` and sets
+   `TIBERO_JDBC_JAR` to that path:
+
+   ```sh
+   TIBERO_JDBC_JAR_HOST=/path/to/tibero6-jdbc.jar \
+     docker compose -f docker-compose.yml -f docker-compose.tibero.yml up -d
+   ```
+
+   Without `TIBERO_JDBC_JAR_HOST`, compose stops and names the variable. A
+   Tibero connection that cannot find the driver fails with the same variable named.
+
+The image ships the Java runtime that the driver runs in. In the connection form,
+the SID goes in the **Database** field, and the port defaults to 8629. A Tibero
+connection is written as `tibero://USER:PASSWORD@HOST:PORT/SID`.
+
+Tibero's JDBC driver has no read-only switch that the connector relies on, so the
+agent's SQL runs as written. Give the connection an account whose grants are
+read-only.
 
 ## Vault
 

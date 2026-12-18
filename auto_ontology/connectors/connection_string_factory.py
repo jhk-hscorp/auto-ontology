@@ -21,6 +21,7 @@ DEFAULT_HEAVYDB_PORT = "6274"
 DEFAULT_KYUUBI_PORT = "10000"
 DEFAULT_TRINO_PORT = "8080"
 DEFAULT_CLICKHOUSE_PORT = "8123"
+DEFAULT_TIBERO_PORT = "8629"
 DEFAULT_HEAVYDB_PROTOCOL = "binary"
 
 
@@ -116,6 +117,16 @@ def build_connection_string(connection: Mapping[str, Any]) -> str:
         if federated:
             url += "&auth=sso"
         return url
+
+    if conn_type == "tibero":
+        host = _require(connection, "host").rstrip("/")
+        user = _require(connection, "user")
+        password = _require(connection, "password")
+        # The database field carries the SID, which is what Tibero's JDBC URL
+        # names. The driver jar itself comes from TIBERO_JDBC_JAR, not from here.
+        sid = _require(connection, "database")
+        port = str(connection.get("port") or "").strip() or DEFAULT_TIBERO_PORT
+        return f"tibero://{_enc(user)}:{_enc(password)}@{host}:{port}/{_enc(sid)}"
 
     if conn_type == "kyuubi":
         host = _require(connection, "host").rstrip("/")

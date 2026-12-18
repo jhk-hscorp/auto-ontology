@@ -4,14 +4,16 @@
 """Dialect-aware row limits for SQL the backend writes itself.
 
 Profiling and join probes are built as strings and need a row cap. Most engines
-spell it ``LIMIT n``, but not all: Oracle writes ``FETCH FIRST n ROWS ONLY`` and
-SQL Server ``SELECT TOP n``. A hard-coded ``LIMIT`` on those engines fails, and
-the probes treat a failure as "no profile available", so the damage is a quietly
-thinner ontology rather than an error.
+spell it ``LIMIT n``, but not all: SQL Server writes ``SELECT TOP n``, and
+Oracle-compatible engines such as Tibero 6 take ``WHERE ROWNUM <= n`` on a
+wrapping query (Oracle's ``FETCH FIRST`` is rejected by Tibero 6). A hard-coded
+``LIMIT`` on those engines fails, and the probes treat a failure as "no profile
+available", so the damage is a quietly thinner ontology rather than an error.
 
 sqlglot decides which spelling a dialect uses. For every dialect that spells it
 ``LIMIT``, the SQL is returned exactly as it was always built, so those
-connectors see no change. Only the others go through a sqlglot round trip.
+connectors see no change. ``oracle`` takes the ROWNUM wrapper. Any other
+dialect goes through a sqlglot round trip.
 """
 
 from __future__ import annotations
@@ -37,6 +39,29 @@ def _spells_limit(dialect: str | None) -> bool:
     return probe.rstrip().upper().endswith("LIMIT 5")
 
 
+# Dialects that cap rows with a ROWNUM wrapper. Oracle 12c and later also accept
+# FETCH FIRST, but Tibero 6 (Oracle-compatible) rejects it, and ROWNUM works on
+# both. The wrapper keeps the inner ORDER BY ahead of the cap.
+_ROWNUM_DIALECTS = frozenset({"oracle"})
+
+
+def _rownum_limit(sql: str, limit: int, dialect: str) -> str:
+    """Cap *sql* with ``WHERE ROWNUM <= n`` on an outer ``SELECT``.
+
+    The inner query's output column names must be unique, since the outer
+    ``SELECT *`` would otherwise fail to resolve them. Every caller projects
+    distinct names.
+    """
+    try:
+        sqlglot.parse_one(sql, read=dialect)
+    except SqlglotError as exc:
+        raise ValueError(
+            f"Cannot add a {dialect} row limit to the query: {exc}"
+        ) from exc
+    body = sql.rstrip().rstrip(";")
+    return f"SELECT * FROM ({body}) WHERE ROWNUM <= {int(limit)}"
+
+
 def with_row_limit(sql: str, limit: int, dialect: object = None) -> str:
     """Return *sql* capped at *limit* rows in *dialect*'s syntax.
 
@@ -52,6 +77,8 @@ def with_row_limit(sql: str, limit: int, dialect: object = None) -> str:
     name = dialect if isinstance(dialect, str) and dialect else None
     if _spells_limit(name):
         return f"{sql} LIMIT {int(limit)}"
+    if name in _ROWNUM_DIALECTS:
+        return _rownum_limit(sql, limit, name)
     try:
         return sqlglot.parse_one(sql, read=name).limit(int(limit)).sql(dialect=name)
     except SqlglotError as exc:

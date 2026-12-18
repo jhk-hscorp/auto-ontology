@@ -747,7 +747,7 @@ def test_a_capped_count_is_written_in_oracle_syntax() -> None:
         connector, column, target, as_text=False, limit=1000
     )
 
-    assert "FETCH FIRST 1000 ROWS ONLY" in sql and "LIMIT" not in sql
+    assert "WHERE ROWNUM <= 1000" in sql and "LIMIT" not in sql
 
 
 def test_a_capped_count_keeps_limit_dialect_sql_as_built() -> None:
@@ -1022,8 +1022,8 @@ def test_join_validation_uses_the_dialect_row_limit() -> None:
     assert semantic_fk._join_returns_rows(keys, _fk_column([1]), "attr")
     sql = keys.connector.execute.call_args.args[0]
     assert sql == (
-        'SELECT 1 AS hit FROM "public"."orders" s JOIN "public"."target_table" t '
-        'ON s."customer_ref" = t."id" FETCH FIRST 1 ROWS ONLY'
+        'SELECT * FROM (SELECT 1 AS hit FROM "public"."orders" s JOIN '
+        '"public"."target_table" t ON s."customer_ref" = t."id") WHERE ROWNUM <= 1'
     )
 
 

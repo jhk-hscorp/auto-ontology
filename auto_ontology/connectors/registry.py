@@ -25,6 +25,7 @@ from auto_ontology.connectors.mysql import MySQLDatabase
 from auto_ontology.connectors.postgres import PostgresDatabase
 from auto_ontology.connectors.snowflake import SnowflakeDatabase
 from auto_ontology.connectors.sqlite import SQLiteDatabase
+from auto_ontology.connectors.tibero import TiberoDatabase
 from auto_ontology.connectors.trino import TrinoDatabase
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ CONNECTOR_REGISTRY: dict[str, type[SQLDatabase]] = {
     "heavydb": HeavyDBDatabase,
     "kyuubi": KyuubiDatabase,
     "sqlite": SQLiteDatabase,
+    "tibero": TiberoDatabase,
     "trino": TrinoDatabase,
     "bigquery": BigQueryDatabase,
 }

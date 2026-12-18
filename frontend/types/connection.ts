@@ -73,6 +73,17 @@ export type HeavyDBConnectionParams = {
 	protocol: string;
 };
 
+export type TiberoConnectionParams = {
+	type: ConnectionType.TIBERO;
+	host: string;
+	/** Empty for the default listener port, 8629. */
+	port: string;
+	user: string;
+	password: string;
+	/** The Tibero SID (instance name), carried in the connection's database field. */
+	database: string;
+};
+
 export type BigQueryConnectionParams = {
 	type: ConnectionType.BIGQUERY;
 	/** Unique connection identity, represented by the BigQuery URL path. */
@@ -110,6 +121,7 @@ export type ConnectionParams = (
 	| MySqlConnectionParams
 	| SnowflakeConnectionParams
 	| HeavyDBConnectionParams
+	| TiberoConnectionParams
 	| BigQueryConnectionParams
 ) &
 	TableFilterParams;

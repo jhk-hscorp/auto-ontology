@@ -43,7 +43,12 @@ Source code for the base container is provided by NVIDIA with that image.
 | Python packages in `/opt/venv` | per `uv.lock` | see `THIRD_PARTY_NOTICES.md` (Backend) | — |
 | `ca-certificates` (Ubuntu package) | jammy | MPL-2.0 (certificate data), GPL-2.0-or-later (scripts) | https://packages.ubuntu.com/jammy/ca-certificates |
 | `libpq5` (Ubuntu package) | jammy | PostgreSQL License | https://www.postgresql.org |
+| `openjdk-17-jre-headless` (Ubuntu package) | jammy | GPL-2.0-only with the Classpath Exception, plus the licenses of its bundled libraries | https://openjdk.org |
 | `tini` (Ubuntu package) | jammy | MIT | https://github.com/krallin/tini |
+
+The Java runtime exists for the Tibero connector: JayDeBeApi (LGPL-3.0) starts
+it in process through JPype1 (Apache-2.0, in `/opt/venv`). The Tibero JDBC
+driver is not part of the image and is not redistributed by it.
 
 ### `auto-ontology-frontend` — `frontend/Dockerfile`
 

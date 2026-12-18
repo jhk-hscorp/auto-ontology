@@ -24,30 +24,39 @@ def test_limit_dialects_keep_the_sql_byte_for_byte(dialect: str) -> None:
     assert with_row_limit(_QUERY, 20, dialect) == f"{_QUERY} LIMIT 20"
 
 
+# Dialects whose row cap is spelled differently. Each one is a deliberate choice,
+# pinned by its own test below; the Tibero connector reports "oracle".
+_NON_LIMIT_SPELLINGS = {"oracle": "SELECT * FROM (SELECT 1) WHERE ROWNUM <= 5"}
+
+
 def test_every_registered_connector_keeps_limit() -> None:
     # Guards the claim above for the real connectors, not a hand-kept list: a
-    # connector whose dialect does not spell LIMIT should be a deliberate change.
+    # connector whose dialect spells its row cap differently has to be listed
+    # in _NON_LIMIT_SPELLINGS, which makes the change deliberate.
     for connector_cls in set(CONNECTOR_REGISTRY.values()):
         dialect = connector_cls.dialect.fget(MagicMock())
         if not isinstance(dialect, str):
             continue
-        assert with_row_limit("SELECT 1", 5, dialect) == "SELECT 1 LIMIT 5", (
+        expected = _NON_LIMIT_SPELLINGS.get(dialect, "SELECT 1 LIMIT 5")
+        assert with_row_limit("SELECT 1", 5, dialect) == expected, (
             connector_cls.__name__
         )
 
 
-def test_oracle_uses_fetch_first() -> None:
-    assert with_row_limit(_QUERY, 20, "oracle").endswith("FETCH FIRST 20 ROWS ONLY")
+def test_oracle_caps_with_rownum_around_the_whole_query() -> None:
+    # Tibero 6 rejects FETCH FIRST. The wrapper keeps the inner ORDER BY ahead of
+    # the cap, so the first rows are the ordered ones.
+    assert with_row_limit(_QUERY, 20, "oracle") == (
+        f"SELECT * FROM ({_QUERY}) WHERE ROWNUM <= 20"
+    )
 
 
 def test_oracle_keeps_unaliased_join_probe_shape() -> None:
-    # Oracle rejects ``AS`` before a table alias, so the rewrite must not add one.
-    sql = with_row_limit(
-        'SELECT 1 AS hit FROM "s"."a" s JOIN "s"."b" t ON s."x" = t."y"', 1, "oracle"
-    )
-    assert sql == (
-        'SELECT 1 AS hit FROM "s"."a" s JOIN "s"."b" t ON s."x" = t."y" '
-        "FETCH FIRST 1 ROWS ONLY"
+    # Oracle rejects ``AS`` before a table alias. The wrapper must leave the inner
+    # query exactly as written.
+    inner = 'SELECT 1 AS hit FROM "s"."a" s JOIN "s"."b" t ON s."x" = t."y"'
+    assert with_row_limit(inner, 1, "oracle") == (
+        f"SELECT * FROM ({inner}) WHERE ROWNUM <= 1"
     )
 
 

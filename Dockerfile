@@ -51,6 +51,17 @@ RUN apt-get update \
         libpq-dev \
  && rm -rf /var/lib/apt/lists/*
 
+# Corporate TLS-inspection roots. Pass the PEM file as the build secret `corp_ca`
+# (see .env.example). Without it this step does nothing, so builds on an open
+# network are unchanged. The file must hold public certificates only.
+RUN --mount=type=secret,id=corp_ca,required=false \
+    if [ -s /run/secrets/corp_ca ]; then \
+        cp /run/secrets/corp_ca /usr/local/share/ca-certificates/corp-root-ca.crt \
+        && update-ca-certificates; \
+    fi
+# uv reads the system trust store, so it trusts the same roots as curl does.
+ENV UV_SYSTEM_CERTS=1
+
 # Install uv without introducing a non-NVIDIA build stage.
 RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" \
         -o /tmp/install-uv.sh \
@@ -75,19 +86,35 @@ FROM $BASE_IMG:$BASE_IMG_TAG AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:${PATH}" \
-    PORT=3001
+    PORT=3001 \
+    JAVA_HOME=/opt/java
 
 # The pinned base image predates later Ubuntu security fixes (libssl3, gpgv,
 # ...), so apply them before installing anything on top.
+#
+# The Java runtime is for the Tibero connector: JayDeBeApi starts a JVM in
+# process to load Tibero's JDBC driver. The driver jar is not baked into the
+# image, since its licence does not allow redistribution; it is mounted at
+# runtime and named by TIBERO_JDBC_JAR. JAVA_HOME is a stable symlink so the
+# image does not depend on the architecture-specific JDK path.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends \
         ca-certificates \
         libpq5 \
+        openjdk-17-jre-headless \
         tini \
  && rm -rf /var/lib/apt/lists/* \
+ && ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /opt/java \
  && groupadd --system --gid 1000 auto_ontology \
  && useradd  --system --uid 1000 --gid auto_ontology --home /app --shell /usr/sbin/nologin auto_ontology
+
+# Same optional corporate roots as the builder stage, for the running service.
+RUN --mount=type=secret,id=corp_ca,required=false \
+    if [ -s /run/secrets/corp_ca ]; then \
+        cp /run/secrets/corp_ca /usr/local/share/ca-certificates/corp-root-ca.crt \
+        && update-ca-certificates; \
+    fi
 
 WORKDIR /app
 

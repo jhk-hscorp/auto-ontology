@@ -41,6 +41,11 @@ npm-debug.log*
 
 .env.docker
 
+# Tibero JDBC driver: proprietary to Tmax, so it is mounted at runtime (see
+# docker-compose.tibero.yml) and never committed or baked into an image.
+tibero*.jar
+tbjdbc*.jar
+
 
 # IDE config (keep launch.json tracked)
 .vscode/*

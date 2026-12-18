@@ -40,6 +40,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      secrets:
+        - corp_ca
     image: auto-ontology:latest
     container_name: auto-ontology
     restart: unless-stopped
@@ -72,6 +74,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      secrets:
+        - corp_ca
     image: auto-ontology:latest
     container_name: auto-ontology-ingestion-service
     restart: unless-stopped
@@ -113,6 +117,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      secrets:
+        - corp_ca
     image: auto-ontology:latest
     container_name: auto-ontology-migrate
     env_file:
@@ -175,6 +181,12 @@ services:
         condition: service_healthy
       frontend-migrate:
         condition: service_completed_successfully
+
+# Optional corporate TLS-inspection root for image builds (see .env.example).
+# The default is an empty file, which the Dockerfile treats as "no extra root".
+secrets:
+  corp_ca:
+    file: ${CORP_CA_FILE:-./docker/corp-ca/empty.crt}
 
 volumes:
   postgres_data:

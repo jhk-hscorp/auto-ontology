@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES.
+# All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Makes the Tibero JDBC driver available to the backend and the ingestion
+# service. The driver is not part of the image (its licence does not allow
+# redistribution), so it is mounted from the Docker host:
+#
+#   TIBERO_JDBC_JAR_HOST=/path/on/host/tibero6-jdbc.jar \
+#     docker compose -f docker-compose.yml -f docker-compose.tibero.yml up -d
+#
+# Only the backend and ingestion service read Tibero, so only they get the jar.
+
+services:
+  auto-ontology:
+    environment:
+      TIBERO_JDBC_JAR: /opt/tibero/tibero-jdbc.jar
+    volumes:
+      - ${TIBERO_JDBC_JAR_HOST:?set TIBERO_JDBC_JAR_HOST to the Tibero JDBC jar on the Docker host}:/opt/tibero/tibero-jdbc.jar:ro
+
+  ingestion-service:
+    environment:
+      TIBERO_JDBC_JAR: /opt/tibero/tibero-jdbc.jar
+    volumes:
+      - ${TIBERO_JDBC_JAR_HOST:?set TIBERO_JDBC_JAR_HOST to the Tibero JDBC jar on the Docker host}:/opt/tibero/tibero-jdbc.jar:ro

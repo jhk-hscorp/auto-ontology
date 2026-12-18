@@ -31,6 +31,7 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | HTTPX | >=0.28.1 | BSD-3-Clause | https://github.com/encode/httpx |
 | hvac | >=2.4.0 | Apache-2.0 | https://github.com/hvac/hvac |
 | importlib-metadata | >=8.7.1 | Apache-2.0 | https://github.com/python/importlib_metadata |
+| JayDeBeApi | >=1.2.3 | LGPL-3.0-only — see note below | https://github.com/baztian/jaydebeapi |
 | kumo-relational-client (`kumo-relational-client[relational]`) | >=1.0.0,<2 | Apache-2.0 — see note below | https://github.com/NVIDIA/kumo-relational-client |
 | langchain-core | >=1.6.1 | MIT | https://github.com/langchain-ai/langchain |
 | langchain-nvidia-ai-endpoints | >=1.4.3 | MIT | https://github.com/langchain-ai/langchain-nvidia |
@@ -76,6 +77,12 @@ their own notices.
 The `c` extra of `sqlglot` installs `sqlglotc` (MIT, same project), prebuilt
 mypyc-compiled extension modules for SQLGlot's tokenizer, parser and
 generator. The wheels embed mypyc's runtime library, part of mypy (MIT).
+
+`JayDeBeApi` is LGPL-3.0 and is used unmodified as a library, the same way as
+`psycopg`. It is installed for the Tibero connector, along with its
+dependency JPype1 (Apache-2.0). The Tibero JDBC driver itself is not part of this
+repository or the container image; it is supplied by the deployer under
+Tibero's own licence.
 
 `mysql-connector-python` is licensed under GPL-2.0 with Oracle's Universal
 FOSS Exception, which lets it be combined with software under OSI-approved
