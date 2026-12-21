@@ -116,6 +116,12 @@ RUN --mount=type=secret,id=corp_ca,required=false \
         && update-ca-certificates; \
     fi
 
+# httpx (the OpenAI and LangChain clients) and requests (ChatNVIDIA) ignore the
+# system store and read their own bundle, so point both at the system bundle.
+# That bundle holds the public roots plus any corporate root added above.
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+
 WORKDIR /app
 
 COPY --from=builder /opt/python /opt/python
