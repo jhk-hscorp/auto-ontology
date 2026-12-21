@@ -28,9 +28,18 @@ PRISMA="node node_modules/prisma/build/index.js"
 
 # `db push` does not create the schema it targets, so this has to exist first
 # or the very first push fails with "schema \"frontend\" does not exist".
+#
+# Created only when missing: `CREATE SCHEMA IF NOT EXISTS` checks database
+# CREATE privilege even when the schema is already there, and the project role
+# on Azure has none. Once an admin provisions the schema, this is a no-op.
 echo "migrate: ensuring the frontend schema exists..."
 $PRISMA db execute --stdin <<'SQL'
-CREATE SCHEMA IF NOT EXISTS frontend;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'frontend') THEN
+    CREATE SCHEMA frontend;
+  END IF;
+END $$;
 SQL
 
 echo "migrate: checking conversation_analytics for the pre-user_id schema..."

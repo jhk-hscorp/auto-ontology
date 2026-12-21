@@ -12,6 +12,9 @@ const password = process.env.POSTGRES_PASSWORD ?? '';
 const host = process.env.POSTGRES_HOST ?? 'localhost';
 const port = process.env.POSTGRES_PORT ?? '5432';
 const database = process.env.POSTGRES_DATABASE ?? 'auto_ontology';
+// Azure refuses unencrypted connections; see lib/prisma.ts for the libpq note.
+const sslmode = (process.env.POSTGRES_SSLMODE ?? '').trim();
+const sslParam = sslmode ? `&sslmode=${encodeURIComponent(sslmode)}` : '';
 
 export default defineConfig({
 	schema: 'prisma/schema.prisma',
@@ -25,6 +28,6 @@ export default defineConfig({
 		// `auto_ontology` schema because the role is also called `auto_ontology`.
 		// Credentials are percent-encoded so a password with `@`, `:`, `/` or a
 		// space doesn't split the URL.
-		url: `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}?schema=frontend`,
+		url: `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}?schema=frontend${sslParam}`,
 	},
 });

@@ -29,7 +29,14 @@ function buildConnectionString(): string {
 
 	// Percent-encode the credentials: a password with `@`, `:`, `/` or a space
 	// otherwise splits the URL (the driver reads part of it as the host).
-	return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
+	//
+	// Azure Database for PostgreSQL refuses unencrypted connections. node-postgres
+	// ignores `sslmode` unless `uselibpqcompat=true` is set, and then reads it with
+	// libpq's meaning, so `require` encrypts without verifying the certificate, as
+	// the Python side does.
+	const sslmode = (process.env.POSTGRES_SSLMODE ?? '').trim();
+	const sslParams = sslmode ? `?uselibpqcompat=true&sslmode=${encodeURIComponent(sslmode)}` : '';
+	return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}${sslParams}`;
 }
 
 function createPrismaClient(): PrismaClient {
