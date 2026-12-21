@@ -23,6 +23,9 @@ Two ways to get this wrong, and both look fine until you read a plan:
 ``enable_seqscan = off`` makes the check independent of table size -- at the few
 rows a fixture holds Postgres would prefer a sequential scan either way, and the
 test would prove nothing.
+
+Connections come from the store (``PostgresVDB._connect``), so they search the
+project schema the way production does, not the database's default search path.
 """
 
 from __future__ import annotations
@@ -33,8 +36,13 @@ import psycopg
 import pytest
 
 from auto_ontology.infra.postgres import get_postgres_connection_string
+from auto_ontology.vdb.postgres import DEFAULT_SCHEMA, PostgresVDB
 
 _DIMENSIONS = 2048
+
+
+def _store() -> PostgresVDB:
+    return PostgresVDB(connection_string=get_postgres_connection_string())
 
 
 @pytest.fixture
@@ -42,18 +50,20 @@ def collection():
     """A collection shaped like the one ``init_vectorstore_table`` creates."""
     name = f"probe_{uuid.uuid4().hex[:8]}"
     try:
-        conn = psycopg.connect(get_postgres_connection_string(), connect_timeout=3)
+        conn = _store()._connect(connect_timeout=3)
     except Exception as exc:  # noqa: BLE001 -- no database, nothing to assert
         pytest.skip(f"postgres not reachable: {exc}")
 
     with conn:
         with conn.cursor() as cur:
-            cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            cur.execute("CREATE SCHEMA IF NOT EXISTS vdb")
+            cur.execute(f"CREATE SCHEMA IF NOT EXISTS {DEFAULT_SCHEMA}")
+            cur.execute(
+                f"CREATE EXTENSION IF NOT EXISTS vector SCHEMA {DEFAULT_SCHEMA}"
+            )
             # `vector`, exactly as langchain_postgres creates it -- the ALTER to
             # halfvec is the thing under test, not a precondition of it.
             cur.execute(
-                f"CREATE TABLE vdb.{name} ("
+                f"CREATE TABLE {DEFAULT_SCHEMA}.{name} ("
                 "  langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),"
                 "  content text,"
                 f" embedding vector({_DIMENSIONS}),"
@@ -65,23 +75,23 @@ def collection():
     try:
         yield name
     finally:
-        with psycopg.connect(get_postgres_connection_string()) as cleanup:
+        with _store()._connect() as cleanup:
             with cleanup.cursor() as cur:
-                cur.execute(f"DROP TABLE IF EXISTS vdb.{name}")
+                cur.execute(f"DROP TABLE IF EXISTS {DEFAULT_SCHEMA}.{name}")
             cleanup.commit()
 
 
 def _index_the_collection(name: str) -> None:
     """What ``PostgresVDB._create_vector_index`` does, against *name*."""
-    with psycopg.connect(get_postgres_connection_string()) as conn:
+    with _store()._connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"ALTER TABLE vdb.{name} "
+                f"ALTER TABLE {DEFAULT_SCHEMA}.{name} "
                 f"ALTER COLUMN embedding TYPE halfvec({_DIMENSIONS})"
             )
             cur.execute(
                 f"CREATE INDEX IF NOT EXISTS ix_hnsw_{name}_embedding "
-                f"ON vdb.{name} USING hnsw (embedding halfvec_cosine_ops)"
+                f"ON {DEFAULT_SCHEMA}.{name} USING hnsw (embedding halfvec_cosine_ops)"
             )
         conn.commit()
 
@@ -89,11 +99,11 @@ def _index_the_collection(name: str) -> None:
 def _plan(name: str) -> str:
     """The plan for the query ``PGVectorStore`` writes: a vector-typed parameter."""
     vector = "[" + ",".join("0.1" for _ in range(_DIMENSIONS)) + "]"
-    with psycopg.connect(get_postgres_connection_string()) as conn:
+    with _store()._connect() as conn:
         with conn.cursor() as cur:
             cur.execute("SET enable_seqscan = off")
             cur.execute(
-                f"EXPLAIN SELECT langchain_id FROM vdb.{name} "
+                f"EXPLAIN SELECT langchain_id FROM {DEFAULT_SCHEMA}.{name} "
                 f"ORDER BY embedding <=> '{vector}'::vector({_DIMENSIONS}) LIMIT 5"
             )
             return "\n".join(row[0] for row in cur.fetchall())
@@ -101,11 +111,11 @@ def _plan(name: str) -> str:
 
 def test_the_plain_vector_column_cannot_be_indexed(collection) -> None:
     """The constraint the halfvec column exists to work around."""
-    with psycopg.connect(get_postgres_connection_string()) as conn:
+    with _store()._connect() as conn:
         with conn.cursor() as cur:
             with pytest.raises(psycopg.errors.ProgramLimitExceeded):
                 cur.execute(
-                    f"CREATE INDEX ON vdb.{collection} "
+                    f"CREATE INDEX ON {DEFAULT_SCHEMA}.{collection} "
                     "USING hnsw (embedding vector_cosine_ops)"
                 )
 

@@ -24,9 +24,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import psycopg
 
-from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
+from auto_ontology.infra.postgres import (
+    FRONTEND_SCHEMA,
+    connect_app,
+    get_postgres_connection_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +166,7 @@ MAX_SQL_QUERY_TIMEOUT_SECONDS = 3600
 
 def _read_configuration_row(key: str) -> tuple[object, ...] | None:
     """Return the ``(value,)`` row for *key*, or ``None`` if it is absent."""
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
+    with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT value FROM {FRONTEND_SCHEMA}.configurations WHERE key = %s",

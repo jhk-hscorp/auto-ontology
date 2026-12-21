@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES.
+# All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Points the services at an external PostgreSQL server (for example Azure
+# Database for PostgreSQL) instead of the local `postgres` container. The base
+# compose file hard-codes POSTGRES_HOST=postgres for these services, which would
+# silently keep them on the local database, so this override replaces that value
+# with the one in .env and stops them waiting for the local container.
+#
+#   POSTGRES_HOST=<server>.postgres.database.azure.com   # in .env
+#   POSTGRES_SSLMODE=require                              # in .env
+#   docker compose -f docker-compose.yml -f docker-compose.azure-postgres.yml up -d
+#
+# The local `postgres` container still starts (its other dependants, and pgadmin,
+# use it); it simply holds no data the services read.
+
+x-external-postgres-env: &external-postgres-env
+  POSTGRES_HOST: ${POSTGRES_HOST:?set POSTGRES_HOST to the external server host in .env}
+  POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+
+# depends_on is replaced, not merged, so the entries that are not the local
+# database are restated here: the backend still waits for migrations and for the
+# ingestion service, exactly as in the base file.
+services:
+  auto-ontology:
+    environment: *external-postgres-env
+    depends_on: !override
+      auto-ontology-migrate:
+        condition: service_completed_successfully
+      frontend-migrate:
+        condition: service_completed_successfully
+      ingestion-service:
+        condition: service_started
+
+  ingestion-service:
+    environment: *external-postgres-env
+    depends_on: !override
+      auto-ontology-migrate:
+        condition: service_completed_successfully
+
+  auto-ontology-migrate:
+    environment: *external-postgres-env
+    depends_on: !reset {}
+
+  frontend-migrate:
+    environment: *external-postgres-env
+    depends_on: !reset {}
+
+  auto-ontology-frontend:
+    environment: *external-postgres-env

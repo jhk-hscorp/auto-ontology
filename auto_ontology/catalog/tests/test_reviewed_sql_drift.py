@@ -95,7 +95,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[ReviewWorld]:
     with psycopg.connect(w.dsn) as pg:
         pg.execute(
             pgsql.SQL("DROP TABLE IF EXISTS {}").format(
-                pgsql.Identifier(w.vdb.collection_name)
+                pgsql.Identifier(w.vdb.schema_name, w.vdb.collection_name)
             )
         )
 
@@ -177,7 +177,9 @@ class ReviewWorld:
             vectors = pg.execute(
                 pgsql.SQL(
                     "SELECT langchain_id, content, embedding::text FROM {} WHERE database_name=%s ORDER BY langchain_id"
-                ).format(pgsql.Identifier(self.vdb.collection_name)),
+                ).format(
+                    pgsql.Identifier(self.vdb.schema_name, self.vdb.collection_name)
+                ),
                 (source.database_name,),
             ).fetchall()
         return export, vectors

@@ -10,10 +10,13 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-import psycopg
 from psycopg.rows import dict_row
 
-from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
+from auto_ontology.infra.postgres import (
+    FRONTEND_SCHEMA,
+    connect_app,
+    get_postgres_connection_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +104,7 @@ def prepare_conversation(
 
     conversation_str = str(conversation_id)
     analytics_id = str(uuid.uuid4())
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
+    with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 f"""
@@ -174,7 +177,7 @@ def persist_assistant_result(
     """
 
     conversation_str = str(conversation_id)
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
+    with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT 1 FROM {FRONTEND_SCHEMA}.conversations WHERE id = %s AND user_id = %s",
@@ -220,7 +223,7 @@ def persist_result_message(
     """
 
     conversation_str = str(conversation_id)
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
+    with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT 1 FROM {FRONTEND_SCHEMA}.conversations "
@@ -248,7 +251,7 @@ def create_stateless_analytics(*, user_id: str, question: str, source: str) -> s
     """Create analytics for an authenticated one-shot request."""
 
     analytics_id = str(uuid.uuid4())
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
+    with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"""
@@ -274,7 +277,7 @@ def persist_analytics_result(
     *target_db* follows :func:`persist_assistant_result`.
     """
 
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
+    with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"""

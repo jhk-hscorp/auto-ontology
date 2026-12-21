@@ -122,7 +122,7 @@ def applied_revision() -> tuple[str | None, str | None]:
     try:
         with get_engine().connect() as connection:
             revision = connection.execute(
-                text("SELECT version_num FROM public.alembic_version")
+                text("SELECT version_num FROM alembic_version")
             ).scalar()
         return revision, None
     except Exception as exc:

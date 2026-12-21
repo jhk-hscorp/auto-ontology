@@ -81,6 +81,33 @@ def test_postgres_connection_string_default_parameters(
     monkeypatch.delenv("POSTGRES_HOST", raising=False)
     monkeypatch.delenv("POSTGRES_PORT", raising=False)
     monkeypatch.delenv("POSTGRES_DATABASE", raising=False)
+    monkeypatch.delenv("POSTGRES_SSLMODE", raising=False)
 
     conn_str = get_postgres_connection_string()
     assert conn_str == "postgresql://postgres:postgres@localhost:5432/auto_ontology"
+
+
+def test_postgres_connection_string_adds_the_configured_sslmode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_USER", "test_user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "secret")
+    monkeypatch.setenv("POSTGRES_HOST", "example.postgres.database.azure.com")
+    monkeypatch.setenv("POSTGRES_PORT", "5432")
+    monkeypatch.setenv("POSTGRES_DATABASE", "test_db")
+    monkeypatch.setenv("POSTGRES_SSLMODE", "require")
+
+    conninfo = conninfo_to_dict(get_postgres_connection_string())
+
+    assert conninfo["sslmode"] == "require"
+    assert conninfo["host"] == "example.postgres.database.azure.com"
+
+
+def test_postgres_connection_string_has_no_sslmode_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTGRES_USER", "test_user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "secret")
+    monkeypatch.delenv("POSTGRES_SSLMODE", raising=False)
+
+    assert "sslmode" not in get_postgres_connection_string()

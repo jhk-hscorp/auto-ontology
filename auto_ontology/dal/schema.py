@@ -85,13 +85,13 @@ NAMING_CONVENTION = {
 
 # No ``schema=`` on purpose.
 # Naming the default schema explicitly makes autogenerate emit permanent drift:
-# metadata reports ``referent_schema='public'`` for every foreign key while
+# metadata reports ``referent_schema='auto_ontology'`` for every foreign key while
 # reflection reports the default schema as ``None``, so Alembic sees 33 changed
 # constraints and proposes dropping and recreating all of them, on every run,
 # forever. Leaving it unset makes both sides agree. Placement is then decided by
-# ``search_path``, which ``get_engine`` pins to ``public`` on every connection
-# (see ``auto_ontology/dal/session.py``) -- so it is guaranteed there, not here, and not
-# by luck.
+# ``search_path``, which ``get_engine`` pins to ``APP_SCHEMA`` on every connection
+# (see ``auto_ontology/dal/session.py``) -- so it is guaranteed there, not here, and
+# not by luck.
 METADATA = MetaData(naming_convention=NAMING_CONVENTION)
 
 #: ``gen_random_uuid()`` is built into Postgres from 13; no pgcrypto needed.
@@ -1576,7 +1576,7 @@ rule__tag = Table(
 # `auto_ontology.ingestion_service.history`) and read back by the settings page.
 #
 # It arrived creating itself at service startup instead of through a migration.
-# That is why it is worth a note: a `public` table this schema does not declare
+# That is why it is worth a note: an `auto_ontology` table this schema does not declare
 # is indistinguishable from one deleted from the model, so autogenerate emitted
 # `drop_table` for it on every run -- exactly what `include_object` in
 # `alembic/env.py` warns a stray table invites.

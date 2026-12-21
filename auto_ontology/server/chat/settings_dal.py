@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import logging
 
-import psycopg
 from psycopg.rows import dict_row
 
-from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
+from auto_ontology.infra.postgres import (
+    FRONTEND_SCHEMA,
+    connect_app,
+    get_postgres_connection_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +31,7 @@ def fetch_acronyms() -> list[dict[str, str]]:
     Shape matches the ``acronyms`` field of the text-to-SQL payload.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(
                     f"SELECT name, description FROM {FRONTEND_SCHEMA}.acronyms ORDER BY created_at"
@@ -49,9 +50,7 @@ def fetch_custom_prompts() -> str:
     (see ``auto_ontology.retrieval.text_to_sql.main._build_state``).
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor() as cur:
                 cur.execute(f"SELECT content FROM {FRONTEND_SCHEMA}.prompts")
                 rows = cur.fetchall()

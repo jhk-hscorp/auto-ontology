@@ -14,6 +14,7 @@ from typing import Any, Iterator
 import pytest
 
 from auto_ontology.infra import feature_flags
+from auto_ontology.infra import postgres as postgres_infra
 from auto_ontology.infra.feature_flags import (
     CONVERSATION_VERIFY_ENABLED_KEY,
     PII_DETECTION_ENABLED_KEY,
@@ -77,7 +78,7 @@ def _patched(
         feature_flags, "get_postgres_connection_string", lambda: "postgres://stub"
     )
     monkeypatch.setattr(
-        feature_flags.psycopg, "connect", lambda *a, **k: _Connection(cursor)
+        postgres_infra.psycopg, "connect", lambda *a, **k: _Connection(cursor)
     )
     yield cursor
 
@@ -140,7 +141,7 @@ def test_db_error_falls_back_to_the_default(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(
         feature_flags, "get_postgres_connection_string", lambda: "postgres://stub"
     )
-    monkeypatch.setattr(feature_flags.psycopg, "connect", _boom)
+    monkeypatch.setattr(postgres_infra.psycopg, "connect", _boom)
 
     assert read_configuration_flag("k", default=True) is True
     assert read_configuration_flag("k", default=False) is False

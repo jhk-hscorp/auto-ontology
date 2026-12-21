@@ -15,7 +15,6 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-import psycopg
 import yaml
 from ossie_nvidia_auto_ontology import (
     AutoOntologyConversionError,
@@ -29,7 +28,7 @@ from auto_ontology.connectors import get_connectors
 from auto_ontology.dal import model_interchange as dal
 from auto_ontology.dal import session
 from auto_ontology.dal.connections import list_connections
-from auto_ontology.infra.postgres import get_postgres_connection_string
+from auto_ontology.infra.postgres import connect_app, get_postgres_connection_string
 from auto_ontology.server.model_interchange.embed import (
     ImportEmbedBuffer,
     flush_import_embeddings,
@@ -71,7 +70,7 @@ def _serialized_model_import() -> Iterator[None]:
         if session.get_engine().dialect.name != "postgresql":
             yield
             return
-        with psycopg.connect(
+        with connect_app(
             get_postgres_connection_string(),
             autocommit=True,
             connect_timeout=3,

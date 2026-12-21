@@ -120,14 +120,14 @@ def vdb() -> Iterator["PostgresVDB"]:
     store = PostgresVDB(
         connection_string=connection_string,
         collection_name=name,
-        schema_name="vdb",
+        schema_name="auto_ontology",
     )
     try:
         yield store
     finally:
         store.close()
         with psycopg.connect(connection_string) as conn:
-            conn.execute(f"DROP TABLE IF EXISTS vdb.{name}")
+            conn.execute(f"DROP TABLE IF EXISTS auto_ontology.{name}")
 
 
 def test_written_rows_come_back_from_a_search(
@@ -190,7 +190,7 @@ def _turn(node_id: str, conversation_id: str, axis: int) -> dict:
 def _count(vdb: Any) -> int:
     with psycopg.connect(vdb.connection_string) as conn:
         return conn.execute(
-            f"SELECT count(*) FROM vdb.{vdb.collection_name}"
+            f"SELECT count(*) FROM auto_ontology.{vdb.collection_name}"
         ).fetchone()[0]
 
 
@@ -202,7 +202,7 @@ def test_an_upsert_replaces_the_vector_rather_than_adding_a_copy(vdb: Any) -> No
     with psycopg.connect(vdb.connection_string) as conn:
         content, vector = conn.execute(
             f"SELECT langchain_metadata ->> 'id', embedding::text "
-            f"FROM vdb.{vdb.collection_name}"
+            f"FROM auto_ontology.{vdb.collection_name}"
         ).fetchone()
     assert content == "t1"
     # The second vector, not the first. One row with the right id is also what
@@ -215,7 +215,7 @@ def _row_ids(vdb: Any, node_id: str) -> list[str]:
         return [
             row[0]
             for row in conn.execute(
-                f"SELECT langchain_id::text FROM vdb.{vdb.collection_name} "
+                f"SELECT langchain_id::text FROM auto_ontology.{vdb.collection_name} "
                 "WHERE langchain_metadata ->> 'id' = %s",
                 (node_id,),
             )
@@ -265,7 +265,7 @@ def test_superseding_deletes_the_rows_that_were_read_and_spares_the_upserted_one
     assert _count(vdb) == 2
     with psycopg.connect(vdb.connection_string) as conn:
         vector = conn.execute(
-            f"SELECT embedding::text FROM vdb.{vdb.collection_name} "
+            f"SELECT embedding::text FROM auto_ontology.{vdb.collection_name} "
             "WHERE langchain_metadata ->> 'id' = 't1'"
         ).fetchone()[0]
     # The replacement survived, not the old row.
@@ -295,6 +295,6 @@ def test_clearing_one_conversation_leaves_the_others(vdb: Any) -> None:
     with psycopg.connect(vdb.connection_string) as conn:
         left = conn.execute(
             f"SELECT langchain_metadata ->> 'conversation_id' "
-            f"FROM vdb.{vdb.collection_name}"
+            f"FROM auto_ontology.{vdb.collection_name}"
         ).fetchall()
     assert left == [("c2",)]

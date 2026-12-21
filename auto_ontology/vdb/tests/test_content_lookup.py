@@ -33,15 +33,15 @@ def vdb():
     ]
     with conn:
         with conn.cursor() as cur:
-            cur.execute("CREATE SCHEMA IF NOT EXISTS vdb")
+            cur.execute("CREATE SCHEMA IF NOT EXISTS auto_ontology")
             cur.execute(
-                f"CREATE TABLE vdb.{name} ("
+                f"CREATE TABLE auto_ontology.{name} ("
                 "  langchain_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),"
                 "  content text,"
                 "  langchain_metadata jsonb)"
             )
             cur.executemany(
-                f"INSERT INTO vdb.{name} (content, langchain_metadata) VALUES (%s, %s)",
+                f"INSERT INTO auto_ontology.{name} (content, langchain_metadata) VALUES (%s, %s)",
                 [(text, json.dumps({"id": node_id})) for node_id, text in rows],
             )
         conn.commit()
@@ -49,12 +49,12 @@ def vdb():
         yield PostgresVDB(
             connection_string=get_postgres_connection_string(),
             collection_name=name,
-            schema_name="vdb",
+            schema_name="auto_ontology",
         )
     finally:
         with psycopg.connect(get_postgres_connection_string()) as cleanup:
             with cleanup.cursor() as cur:
-                cur.execute(f"DROP TABLE IF EXISTS vdb.{name}")
+                cur.execute(f"DROP TABLE IF EXISTS auto_ontology.{name}")
             cleanup.commit()
 
 
@@ -85,7 +85,7 @@ def test_a_collection_not_yet_created_holds_nothing() -> None:
     vdb = PostgresVDB(
         connection_string=get_postgres_connection_string(),
         collection_name=f"absent_{uuid.uuid4().hex[:8]}",
-        schema_name="vdb",
+        schema_name="auto_ontology",
     )
 
     assert vdb.ids_with_content_containing(["a-email"], "Sample values:") == []

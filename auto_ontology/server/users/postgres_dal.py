@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import logging
 
-import psycopg
 from psycopg.rows import dict_row
 
 from auto_ontology.dal.schema import GroupRole
-from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
+from auto_ontology.infra.postgres import (
+    FRONTEND_SCHEMA,
+    connect_app,
+    get_postgres_connection_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +37,7 @@ def get_user_role(user_id: str) -> str | None:
     granting elevated access.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 # Schema-qualified. The role's search_path is `public`, and
                 # the Better Auth account table lives in `frontend`. An

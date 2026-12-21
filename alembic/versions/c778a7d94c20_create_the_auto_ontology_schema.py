@@ -10,23 +10,23 @@ there is no upgrade path to preserve, and one file that matches
 ``auto_ontology/dal/schema.py`` is easier to review than a chain that has to be replayed
 mentally to know the current shape.
 
-**This owns ``public`` only.** The vectors live in the ``vdb`` schema, in the two
-``langchain_postgres`` collections ``PostgresVDB`` creates and indexes at
-runtime (``init_vectorstore_table``, then ``_create_vector_index``) -- not in
-these tables and not in this migration. ``include_object`` in ``alembic/env.py``
-is what keeps autogenerate from seeing that schema as drift and proposing to
-drop it, which is the single most destructive mistake available here.
+**This owns the ``auto_ontology`` schema.** The vector collections live in the same
+schema, created at runtime by ``PostgresVDB`` (``init_vectorstore_table``, then
+``_create_vector_index``) -- not in these tables and not in this migration. They
+are listed in ``auto_ontology.vdb.VECTOR_COLLECTIONS``, and ``include_object`` in
+``alembic/env.py`` excludes them by name, which keeps autogenerate from proposing
+to drop them.
 
-**The DDL here is unqualified**, and that is deliberate. Auto Ontology's tables live in
-``public``, and naming the default schema explicitly makes autogenerate report
-permanent drift: metadata says ``referent_schema='public'`` for every foreign
-key while reflection reports the default schema as ``None``, so Alembic proposes
-dropping and recreating all 33 constraints on every run. Placement is guaranteed
-instead by the ``search_path`` that ``alembic/env.py`` pins on the migration
+**The DDL here is unqualified**, and that is deliberate. Naming the schema explicitly
+makes autogenerate report permanent drift: metadata says ``referent_schema=...`` for
+every foreign key while reflection reports the default schema as ``None``, so Alembic
+proposes dropping and recreating all 33 constraints on every run. Placement is
+guaranteed instead by the ``search_path`` that ``alembic/env.py`` pins on the migration
 connection, and that ``auto_ontology/dal/session.py`` pins on every pooled connection.
 
-There is no ``CREATE SCHEMA``: ``public`` always exists. There is no
-``CREATE EXTENSION vector`` either -- nothing here is a vector column, and
+``alembic/env.py`` creates the schema itself before any migration runs, because
+Alembic creates its version table first. This file does no ``CREATE SCHEMA``. There is
+no ``CREATE EXTENSION vector`` either -- nothing here is a vector column, and
 ``init_vectorstore_table`` creates the extension when it builds a collection.
 ``pg_trgm`` *is* created here, for the global-search indexes (see below).
 

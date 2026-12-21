@@ -19,12 +19,14 @@ import threading
 import time
 import uuid
 from typing import Any, Iterable, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import psycopg
 from psycopg import sql
+from auto_ontology.infra.postgres import APP_SCHEMA
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_postgres import Column, PGEngine, PGVectorStore
+from langchain_postgres import PGEngine, PGVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,18 @@ _DATABASE_METADATA_COLUMN = "database_name"
 _LABEL_METADATA_COLUMN = "label"
 #: ``PGVectorStore``'s default, which ``_get_store`` does not override.
 _CONTENT_COLUMN = "content"
+
+#: The project's schema in the shared database. The store creates and reads
+#: only here, and its connections search only here (plus the schema that holds
+#: the pgvector extension, which the type and operators need), so other
+#: projects' schemas, including ``public``, are never touched.
+DEFAULT_SCHEMA = APP_SCHEMA
+
+
+def _quote_ident(name: str) -> str:
+    """Quote one identifier for a ``search_path`` list."""
+    return '"' + name.replace('"', '""') + '"'
+
 
 #: Namespace for row ids derived from a record's own ``id``. Fixed, so the same
 #: record maps to the same row on every run.
@@ -80,14 +94,26 @@ def _flatten(records: Iterable) -> Iterable[dict]:
 
 
 def _to_async_url(url: str) -> str:
-    """Convert a libpq-style URL to an async-SQLAlchemy URL for ``PGEngine``."""
+    """Convert a libpq-style URL to an async-SQLAlchemy URL for ``PGEngine``.
+
+    asyncpg does not accept libpq's ``sslmode`` parameter (it fails with
+    "unexpected keyword argument 'sslmode'"). Its ``ssl`` parameter takes the
+    same values, so the query key is renamed.
+    """
     if "+asyncpg" in url or "+psycopg" in url:
         return url
     if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql+asyncpg://", 1)
-    return url
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    else:
+        return url
+    parts = urlsplit(url)
+    query = [
+        ("ssl" if key == "sslmode" else key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+    ]
+    return urlunsplit(parts._replace(query=urlencode(query)))
 
 
 def _instrument_engine(engine: PGEngine) -> None:
@@ -187,7 +213,8 @@ class PostgresVDB:
         self.collection_name: str = kwargs.get(
             "collection_name", kwargs.get("index_name", "data_objects_layer")
         )
-        self.schema_name: str = kwargs.get("schema_name", "public")
+        self.schema_name: str = kwargs.get("schema_name", DEFAULT_SCHEMA)
+        self._resolved_search_path: Optional[str] = None
         self.embeddings: Embeddings = kwargs.get("embeddings") or _UnusableEmbeddings()
 
         self._engine: Optional[PGEngine] = None
@@ -219,12 +246,60 @@ class PostgresVDB:
                     os.environ.get("AUTO_ONTOLOGY_VDB_MAX_OVERFLOW", "10")
                 ),
                 pool_pre_ping=True,
+                connect_args={
+                    "server_settings": {"search_path": self._search_path()},
+                },
             )
             _instrument_engine(self._engine)
         return self._engine
 
+    def _search_path(self) -> str:
+        """The ``search_path`` every connection of this store runs with.
+
+        The project schema comes first, so unqualified objects created here land
+        there. The pgvector extension is database-wide and may already sit in
+        another schema (``public``); its type and operators are only found
+        through the search path, so that one schema is appended after ours.
+        Nothing else is, so no other schema's tables are visible.
+
+        Resolved once per store. If the extension is not installed yet, the
+        project schema alone is returned, and :meth:`_ensure_schema` then installs
+        the extension there.
+        """
+        if self._resolved_search_path is None:
+            with psycopg.connect(
+                self.connection_string,
+                options=f"-c search_path={_quote_ident(self.schema_name)}",
+            ) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT n.nspname
+                        FROM pg_extension e
+                        JOIN pg_namespace n ON n.oid = e.extnamespace
+                        WHERE e.extname = 'vector'
+                        """
+                    )
+                    row = cur.fetchone()
+            names = [self.schema_name]
+            if row is not None and row[0] != self.schema_name:
+                names.append(row[0])
+            self._resolved_search_path = ",".join(_quote_ident(n) for n in names)
+        return self._resolved_search_path
+
+    def _connect(self, **kwargs: Any) -> psycopg.Connection:
+        """A synchronous connection that searches only this store's schemas.
+
+        Keyword arguments go to ``psycopg.connect`` (for example ``connect_timeout``).
+        """
+        return psycopg.connect(
+            self.connection_string,
+            options=f"-c search_path={self._search_path()}",
+            **kwargs,
+        )
+
     def _table_exists(self) -> bool:
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -237,19 +312,68 @@ class PostgresVDB:
                 return cur.fetchone() is not None
 
     def _ensure_schema(self) -> None:
-        """Create the target schema if it doesn't exist.
+        """Create the target schema and pgvector extension if they are missing.
 
-        ``init_vectorstore_table`` creates the table (and the pgvector
-        extension) but not its containing schema, so it must exist first.
+        ``CREATE SCHEMA IF NOT EXISTS`` and ``CREATE EXTENSION IF NOT EXISTS``
+        are each run only when their object is absent. Both checks happen
+        inside the statement before ``IF NOT EXISTS`` applies, so on Azure the
+        project role, which has no database CREATE and cannot create the
+        untrusted ``vector`` extension, would be refused even when the object
+        already exists. A pgvector install in another schema is found through
+        :meth:`_search_path`.
         """
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
-                # `schema_name` is internal config (defaults to 'public');
+                # `schema_name` is internal config (defaults to DEFAULT_SCHEMA);
                 # psycopg can't parameterise identifiers, so it's interpolated
                 # via the identifier-safe quote. Not user input.
                 cur.execute(
-                    sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
-                        sql.Identifier(self.schema_name)
+                    "SELECT 1 FROM pg_namespace WHERE nspname = %s",
+                    (self.schema_name,),
+                )
+                if cur.fetchone() is None:
+                    cur.execute(
+                        sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
+                            sql.Identifier(self.schema_name)
+                        )
+                    )
+                cur.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+                if cur.fetchone() is None:
+                    cur.execute(
+                        sql.SQL(
+                            "CREATE EXTENSION IF NOT EXISTS vector SCHEMA {}"
+                        ).format(sql.Identifier(self.schema_name))
+                    )
+            conn.commit()
+
+    def _create_vector_table(self) -> None:
+        """Create the collection table with the layout ``PGVectorStore`` reads.
+
+        This writes what ``PGEngine.init_vectorstore_table`` would: a UUID
+        ``langchain_id`` primary key, ``content`` text, ``embedding``
+        ``vector(N)``, the two nullable metadata columns and the JSON
+        ``langchain_metadata`` column. The library is not called because its
+        first statement is an unconditional ``CREATE EXTENSION IF NOT EXISTS
+        vector``, which the project role cannot run on Azure. The extension is
+        already ensured by :meth:`_ensure_schema`.
+        """
+        table = sql.Identifier(self.schema_name, self.collection_name)
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(
+                        "CREATE TABLE {table} ("
+                        "langchain_id UUID PRIMARY KEY, "
+                        "content TEXT NOT NULL, "
+                        "embedding vector({dim}) NOT NULL, "
+                        "{database_col} VARCHAR(100), "
+                        "{label_col} VARCHAR(100), "
+                        "langchain_metadata JSON)"
+                    ).format(
+                        table=table,
+                        dim=sql.Literal(self.vector_size),
+                        database_col=sql.Identifier(_DATABASE_METADATA_COLUMN),
+                        label_col=sql.Identifier(_LABEL_METADATA_COLUMN),
                     )
                 )
             conn.commit()
@@ -266,15 +390,7 @@ class PostgresVDB:
         engine = self._get_engine()
         if not self._table_exists():
             self._ensure_schema()
-            engine.init_vectorstore_table(
-                table_name=self.collection_name,
-                vector_size=self.vector_size,
-                schema_name=self.schema_name,
-                metadata_columns=[
-                    Column(_DATABASE_METADATA_COLUMN, "VARCHAR(100)", nullable=True),
-                    Column(_LABEL_METADATA_COLUMN, "VARCHAR(100)", nullable=True),
-                ],
-            )
+            self._create_vector_table()
             self._create_vector_index()
 
         self._store = PGVectorStore.create_sync(
@@ -316,7 +432,7 @@ class PostgresVDB:
         qualified = sql.Identifier(self.schema_name, self.collection_name)
         index_name = sql.Identifier(f"ix_hnsw_{self.collection_name}_embedding")
         try:
-            with psycopg.connect(self.connection_string) as conn:
+            with self._connect() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         sql.SQL(
@@ -459,7 +575,7 @@ class PostgresVDB:
             )
             return 0
 
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 # `schema_name`/`collection_name` are internal config; psycopg
                 # can't parameterise identifiers, so they're composed via the
@@ -499,7 +615,7 @@ class PostgresVDB:
             )
             return 0
 
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 # `schema_name`/`collection_name` are internal config; psycopg
                 # can't parameterise identifiers, so they're composed via the
@@ -540,7 +656,7 @@ class PostgresVDB:
         if not self._table_exists():
             return {}
 
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     sql.SQL(
@@ -578,7 +694,7 @@ class PostgresVDB:
             return 0
 
         deleted = 0
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 for start in range(0, len(node_ids), batch_size):
                     cur.execute(
@@ -623,7 +739,7 @@ class PostgresVDB:
             return 0
 
         deleted = 0
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 for start in range(0, len(pairs), batch_size):
                     batch = pairs[start : start + batch_size]
@@ -658,7 +774,7 @@ class PostgresVDB:
         """
         if not self._table_exists():
             return 0
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     sql.SQL(
@@ -696,7 +812,7 @@ class PostgresVDB:
         if not node_ids or not self._table_exists():
             return []
 
-        with psycopg.connect(self.connection_string) as conn:
+        with self._connect() as conn:
             with conn.cursor() as cur:
                 # Identifiers are internal config, composed as in delete_by_id.
                 cur.execute(

@@ -40,7 +40,7 @@ from typing import Any
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import Engine
 
-from auto_ontology.infra.postgres import get_postgres_connection_string
+from auto_ontology.infra.postgres import APP_SCHEMA, get_postgres_connection_string
 
 logger = logging.getLogger(__name__)
 
@@ -51,13 +51,11 @@ logger = logging.getLogger(__name__)
 IN_QUERY_BATCH = 1000
 
 # Auto Ontology's tables are unqualified and resolve through `search_path`, which
-# `get_engine` pins to `public` on every connection. There is deliberately no
-# schema constant: naming the default schema is what produced permanent
-# autogenerate drift and made Alembic stop recognising its own version table,
-# and a name that appears in one place inevitably has to be repeated in every
-# raw query, view definition, ops probe and chart comment. The pin is the one
-# exception, and it is an assertion about the connection rather than a name the
-# model reads.
+# `get_engine` pins to `APP_SCHEMA` (`auto_ontology`, not `public`) on every
+# connection. The schema name is written only in that pin, so the model, the raw
+# queries and the views never repeat it. Naming the schema in the metadata
+# itself is what produced permanent autogenerate drift in the past, so it stays
+# out of `schema.py`.
 
 _engine: Engine | None = None
 _active: ContextVar[StoreConn | None] = ContextVar("_active_pg_conn", default=None)
@@ -113,28 +111,22 @@ def get_engine() -> Engine:
             #
             # `search_path` is pinned here, per connection, and not inherited.
             # Every table in this metadata is unqualified, so `search_path` is
-            # the only thing deciding where a query lands, and the default is
-            # `"$user", public` -- where `"$user"` is inert only for as long as
-            # no schema shares the role's name. Create one and every unqualified
-            # statement silently retargets to it; that is not hypothetical, it
-            # is what happened when Auto Ontology's tables lived in a `auto_ontology` schema.
+            # the only thing deciding where a query lands. The default is
+            # `"$user", public`, and `public` is shared with other projects, so
+            # the pin replaces that default entirely rather than extending it.
             #
-            # `alembic/env.py` issues an `ALTER ROLE ... SET search_path` too,
-            # but that is not this guarantee and cannot stand in for it: it
-            # applies to whichever role runs the migration, which need not be
-            # the role the application connects as, and it deliberately swallows
-            # `insufficient_privilege` -- so on a managed database it may have
-            # done nothing at all, silently. This pin needs no privileges and
-            # covers the connections that actually serve requests.
+            # The pin is per connection, not per role. A role-level
+            # `ALTER ROLE ... SET search_path` would change the default for every
+            # schema that role serves, and the same role owns other projects'
+            # schemas on this server.
             #
-            # Safe to hardcode: `public` is the default anyway, and the two
-            # other schemas in the database are reached by owners that name
+            # The other schemas in the database are reached by owners that name
             # theirs explicitly -- Prisma through `?schema=frontend` in its own
             # URL, langchain_postgres through the `vdb` it is handed. Neither
             # goes through this engine.
             connect_args={
                 "connect_timeout": 3,
-                "options": "-c search_path=public",
+                "options": f"-c search_path={APP_SCHEMA}",
             },
             future=True,
         )

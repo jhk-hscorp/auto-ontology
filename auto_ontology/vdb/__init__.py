@@ -7,7 +7,7 @@
 import functools
 
 from auto_ontology.infra.postgres import get_postgres_connection_string
-from auto_ontology.vdb.postgres import PostgresVDB
+from auto_ontology.vdb.postgres import DEFAULT_SCHEMA, PostgresVDB
 
 DATA_VDB_COLLECTION: str = "data_objects_layer"
 SEMANTIC_VDB_COLLECTION: str = "semantic_layer"
@@ -50,7 +50,22 @@ CONVERSATION_SEMANTIC_VDB_COLLECTION: str = "conversation_semantic"
 #: meaning.
 ONE_HOP_PATH_VDB_COLLECTION: str = "1hop_pathes"
 
-VDB_SCHEMA: str = "vdb"
+#: Every collection this package creates. They sit in the application schema next
+#: to the relational tables, but they are not in the Alembic metadata, so
+#: autogenerate has to recognise them by name and leave them alone.
+VECTOR_COLLECTIONS: frozenset[str] = frozenset(
+    {
+        DATA_VDB_COLLECTION,
+        SEMANTIC_VDB_COLLECTION,
+        CONVERSATION_VDB_COLLECTION,
+        CONVERSATION_SEMANTIC_VDB_COLLECTION,
+        ONE_HOP_PATH_VDB_COLLECTION,
+    }
+)
+
+#: The project's schema in the shared database. Kept equal to the store's default
+#: so the two cannot drift apart.
+VDB_SCHEMA: str = DEFAULT_SCHEMA
 
 
 def get_vdb(

@@ -6,11 +6,11 @@
 
 **Scoped to one schema, deliberately.** Three systems share this database:
 Prisma owns ``frontend`` (and ``prisma db push`` reconciles drift there on every
-deploy), ``langchain_postgres`` owns ``vdb``, and this owns ``public``. Without
-``include_object`` filtering, autogenerate would see the other two as "not in my
-metadata" and cheerfully emit ``DROP TABLE`` for the user table and the vector
-store. That is the single most destructive mistake available here, so the filter
-is not an optimisation.
+deploy), ``langchain_postgres`` owns ``vdb``, and this owns ``auto_ontology``.
+Without ``include_object`` filtering, autogenerate would see the other two as "not
+in my metadata" and cheerfully emit ``DROP TABLE`` for the user table and the
+vector store. That is the single most destructive mistake available here, so the
+filter is not an optimisation.
 
 The connection URL comes from ``POSTGRES_*`` via the same helper the rest of the
 codebase uses, rather than ``alembic.ini`` — one source of truth, and no
@@ -28,6 +28,8 @@ from sqlalchemy import engine_from_config, pool
 from auto_ontology.dal.schema import METADATA
 from auto_ontology.dal.session import sqlalchemy_url
 from auto_ontology.env import load_env
+from auto_ontology.infra.postgres import APP_SCHEMA
+from auto_ontology.vdb import VECTOR_COLLECTIONS
 
 load_env()
 
@@ -50,6 +52,22 @@ target_metadata = METADATA
 _MISSING = object()
 
 
+def _belongs_to_a_vector_collection(obj, type_: str) -> bool:
+    """True for a table, column, index or constraint of a vector collection.
+
+    The collections live in the application schema, so the schema test below
+    cannot tell them from the relational tables. Their names can.
+    """
+    if type_ == "table":
+        table_name = getattr(obj, "name", None)
+    else:
+        parent = getattr(obj, "table", None)
+        table_name = (
+            parent if isinstance(parent, str) else getattr(parent, "name", None)
+        )
+    return table_name in VECTOR_COLLECTIONS
+
+
 def include_object(obj, name, type_, reflected, compare_to) -> bool:
     """Consider only objects in the connection's default schema.
 
@@ -59,11 +77,11 @@ def include_object(obj, name, type_, reflected, compare_to) -> bool:
     cannot find in ``METADATA``, and it would faithfully emit ``drop_table`` for
     every one of them.
 
-    The corollary now that Auto Ontology holds ``public``: anything created there by
-    something other than a migration *will* be proposed for deletion, because
-    from here it is indistinguishable from a table someone removed from the
-    model. That is the intended reading — ``public`` is Auto Ontology's — but it means a
-    stray table is a loaded footgun rather than a curiosity.
+    The corollary: anything created in ``auto_ontology`` by something other than a
+    migration *will* be proposed for deletion, because from here it is
+    indistinguishable from a table someone removed from the model. That is the
+    intended reading -- ``auto_ontology`` is Auto Ontology's -- but it means a stray
+    table is a loaded footgun rather than a curiosity.
 
     Alembic passes a wide range of objects through here — tables, columns,
     indexes, constraints — and they do not agree on how to reach their schema.
@@ -76,10 +94,12 @@ def include_object(obj, name, type_, reflected, compare_to) -> bool:
     not ours, and letting it through risks autogenerate proposing a drop against
     somebody else's tables — the one outcome this filter exists to prevent.
     """
+    if _belongs_to_a_vector_collection(obj, type_):
+        return False
     # `_MISSING`, not None: None is a *meaningful* schema here -- it is how both
     # SQLAlchemy and Alembic spell "the default schema", which is ours. Using
     # None as the not-found marker too would make an object with no schema at all
-    # indistinguishable from one explicitly in `public`.
+    # indistinguishable from one explicitly in the default schema.
     schema = getattr(obj, "schema", _MISSING)
     if schema is _MISSING:
         parent = getattr(obj, "table", None)
@@ -104,7 +124,7 @@ def _configure(**kwargs) -> None:
         # Deliberately no `version_table_schema`. Naming the default schema while the
         # MetaData is unqualified makes Alembic fail to recognise its own version
         # table during autogenerate -- reflection reports the default schema as
-        # None, the configured value says "public", they do not match, and the
+        # None, the configured value says "auto_ontology", they do not match, and the
         # table is treated as drift. The generated migration then contained
         # `op.drop_table('alembic_version')` in *upgrade*, i.e. the migration
         # deletes the record of which migrations have run. Left unset it resolves
@@ -133,46 +153,29 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        # The search_path is pinned on this connection, the same way the DAL
+        # engine pins its own (auto_ontology/dal/session.py). It is not set on the
+        # role: `ALTER ROLE ... SET` would change the default for every schema the
+        # role serves, and this role also owns other projects' schemas here. A
+        # pin on the connection needs no privilege, so it cannot fail silently.
+        connect_args={"options": f"-c search_path={APP_SCHEMA}"},
     )
 
     with connectable.connect() as connection:
-        # Pin the role's search_path to `public`.
+        # The schema must exist before the first migration runs, because Alembic
+        # creates its own `alembic_version` table in the search path's schema
+        # before any migration executes. Nothing else creates it on a fresh
+        # database.
         #
-        # This is the one place a schema name is still written down, and it is
-        # deliberate: it is not a parameter the model reads, it is an assertion
-        # about the *role*, making the default schema deterministic instead of
-        # inherited. Everything else -- the MetaData, the migration DDL, every
-        # raw query and the view -- is unqualified and simply resolves here.
-        #
-        # The hazard this defends against: the default search_path is
-        # `"$user", public`, and `"$user"` is normally inert because no schema is
-        # named after the role. Create one -- a schema named `auto_ontology` while the role
-        # is also called `auto_ontology` -- and every unqualified `CREATE TABLE` in the
-        # database silently retargets to it. That is not hypothetical; it is what
-        # happened when Auto Ontology's tables lived in a `auto_ontology` schema. Prisma's tables were
-        # created there instead of its own schema, so the next `db push` found its
-        # schema empty, tried to create them again, and failed with
-        # `relation "conversations" already exists`, leaving the frontend blocked
-        # forever on its wait-for-schema probe.
-        #
-        # Both of today's other owners are already immune by being explicit:
-        # Prisma names `?schema=frontend` in its connection URL and
-        # langchain_postgres is handed `vdb`. The pin is for whoever comes next
-        # and will not have thought about any of this.
-        #
-        # Unconditional, and safe: `public` is the default anyway. Guarding on a
-        # detected condition proved unreliable -- the check evaluated inside the
-        # same transaction as the CREATE SCHEMA and did not fire -- and always
-        # pinning costs nothing.
-        connection.exec_driver_sql(
-            "DO $$ BEGIN "
-            # `%%I`, not `%I`: psycopg treats a bare % as a parameter placeholder
-            # and rejects the statement before Postgres ever sees it.
-            "EXECUTE format('ALTER ROLE %%I SET search_path TO public', current_user); "
-            "EXCEPTION WHEN insufficient_privilege THEN NULL; "
-            "END $$;"
-        )
-
+        # `CREATE SCHEMA IF NOT EXISTS` checks database CREATE privilege even when
+        # the schema is already there, and the project role does not have it on
+        # Azure, so the statement is run only when the schema is missing.
+        present = connection.exec_driver_sql(
+            "SELECT 1 FROM pg_namespace WHERE nspname = %(name)s",
+            {"name": APP_SCHEMA},
+        ).first()
+        if present is None:
+            connection.exec_driver_sql(f"CREATE SCHEMA IF NOT EXISTS {APP_SCHEMA}")
         connection.commit()
 
         _configure(connection=connection)

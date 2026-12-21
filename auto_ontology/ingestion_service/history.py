@@ -32,10 +32,9 @@ from __future__ import annotations
 
 import logging
 
-import psycopg
 
 from auto_ontology.dal.schema import RUN_FAILED, RUN_SUCCEEDED
-from auto_ontology.infra.postgres import get_postgres_connection_string
+from auto_ontology.infra.postgres import connect_app, get_postgres_connection_string
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +67,7 @@ def record_run_start() -> int | None:
     since there is no row to update.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -107,9 +104,7 @@ def record_run_finish(run_id: int | None, outcome: str | None) -> None:
     if outcome not in _VALID_OUTCOMES:
         raise ValueError(f"invalid semantic compilation run outcome: {outcome!r}")
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -134,9 +129,7 @@ def get_last_successful_run() -> str | None:
     never breaks the status endpoint.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
@@ -173,9 +166,7 @@ def get_last_failure_if_most_recent() -> str | None:
     failure to report" rather than raised.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
+        with connect_app(get_postgres_connection_string(), connect_timeout=3) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
