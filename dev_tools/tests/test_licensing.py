@@ -55,6 +55,10 @@ EXEMPT_NAMES = {
     "next-env.d.ts",
 }
 EXEMPT_PREFIXES = ("vendor/",)
+# Empty placeholder that compose mounts as the `corp_ca` build secret when no
+# corporate CA is configured. The Dockerfile installs the secret only when it
+# is non-empty, so a header would make it non-empty and install invalid PEM.
+EXEMPT_PATHS = {"docker/corp-ca/empty.crt"}
 # Written and signed by NVSkills CI (`/nvskills-ci`), which regenerates them
 # without a header. A header added here would break skill.oms.sig.
 EXEMPT_GLOBS = ("skills/*/BENCHMARK.md", "skills/*/skill-card.md")
@@ -70,7 +74,8 @@ def _tracked_files() -> list[str]:
 def _needs_header(path: str) -> bool:
     p = Path(path)
     return not (
-        p.suffix.lower() in EXEMPT_SUFFIXES
+        path in EXEMPT_PATHS
+        or p.suffix.lower() in EXEMPT_SUFFIXES
         or p.name in EXEMPT_NAMES
         or path.startswith(EXEMPT_PREFIXES)
         or any(fnmatch(path, pattern) for pattern in EXEMPT_GLOBS)
