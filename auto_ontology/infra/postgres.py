@@ -42,7 +42,7 @@ APP_SCHEMA = "auto_ontology"
 #: catch their exceptions: the semantic-compilation flag silently read as
 #: disabled, and acronyms and custom prompts silently came back empty. A
 #: schema-qualified name cannot fail that way.
-FRONTEND_SCHEMA = "frontend"
+FRONTEND_SCHEMA = "auto_ontology_frontend"
 
 
 def get_postgres_connection_string() -> str:

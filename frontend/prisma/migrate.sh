@@ -16,7 +16,7 @@
 #
 # The cleanup is idempotent: it only fires when conversation_analytics exists
 # WITHOUT user_id, so it is a no-op on fresh installs (table absent) and on
-# every deploy after the column has been added. It touches only the `frontend`
+# every deploy after the column has been added. It touches only the `auto_ontology_frontend`
 # schema -- as the SQL above shows -- matching the scope `db push` operates on,
 # which is the one schema Prisma's datasource lists.
 set -eu
@@ -27,7 +27,7 @@ set -eu
 PRISMA="node node_modules/prisma/build/index.js"
 
 # `db push` does not create the schema it targets, so this has to exist first
-# or the very first push fails with "schema \"frontend\" does not exist".
+# or the very first push fails with "schema \"auto_ontology_frontend\" does not exist".
 #
 # Created only when missing: `CREATE SCHEMA IF NOT EXISTS` checks database
 # CREATE privilege even when the schema is already there, and the project role
@@ -36,8 +36,8 @@ echo "migrate: ensuring the frontend schema exists..."
 $PRISMA db execute --stdin <<'SQL'
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'frontend') THEN
-    CREATE SCHEMA frontend;
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'auto_ontology_frontend') THEN
+    CREATE SCHEMA auto_ontology_frontend;
   END IF;
 END $$;
 SQL
@@ -50,16 +50,16 @@ DECLARE
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'frontend' AND table_name = 'conversation_analytics'
+    WHERE table_schema = 'auto_ontology_frontend' AND table_name = 'conversation_analytics'
   ) AND NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'frontend'
+    WHERE table_schema = 'auto_ontology_frontend'
       AND table_name = 'conversation_analytics'
       AND column_name = 'user_id'
   ) THEN
-    SELECT count(*) INTO stale_rows FROM frontend.conversation_analytics;
+    SELECT count(*) INTO stale_rows FROM auto_ontology_frontend.conversation_analytics;
     RAISE NOTICE 'conversation_analytics is missing user_id; truncating % pre-feature row(s) so the required column can be added', stale_rows;
-    TRUNCATE TABLE frontend.conversation_analytics;
+    TRUNCATE TABLE auto_ontology_frontend.conversation_analytics;
   END IF;
 END $$;
 SQL

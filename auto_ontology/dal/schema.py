@@ -166,7 +166,7 @@ def _owner_id() -> Column:
     a column attribute, and a sql attribute does not read an owner on that
     row. A database and a schema keep the column, and the page does not edit
     it there. One column holds either id. An account id is
-    ``frontend."user".id`` and a group id is ``user_group.id``; neither can
+    ``auto_ontology_frontend."user".id`` and a group id is ``user_group.id``; neither can
     be a foreign key, because the account table is outside this schema and
     one reference cannot name both. An empty write clears it. A deleted
     account or group leaves the id behind, which reads as unassigned.
@@ -1304,7 +1304,7 @@ tag = Table(
         onupdate=func.now(),
     ),
     # Who created the tag and who last edited it, as Better Auth user ids --
-    # the `id` of a row in `frontend."user"`, which Prisma owns.
+    # the `id` of a row in `auto_ontology_frontend."user"`, which Prisma owns.
     #
     # Deliberately not foreign keys. That table is in another schema Alembic
     # does not manage, so there is nothing here to reference; and a tag must
@@ -1396,7 +1396,7 @@ tag_target = Table(
     ),
     # Who applied it, for the "Tagged By" column beside it. A Better Auth user
     # id from the gateway's identity header, and not a foreign key: the accounts
-    # live in the `frontend` schema Prisma owns, which this database has no
+    # live in the `auto_ontology_frontend` schema Prisma owns, which this database has no
     # table for -- the same arrangement as `tag.created_by`.
     #
     # Null for a label a rule applied, where `rule_id` names the source
@@ -1611,12 +1611,12 @@ semantic_compilation_history = Table(
 #
 # The role is one of the two an account already has, ``admin`` or ``viewer``.
 # A group does not carry a list of identity-provider roles, and membership
-# does not change the account's own role: that stays on ``frontend."user"``.
+# does not change the account's own role: that stays on ``auto_ontology_frontend."user"``.
 # The API expands this single role into ``roles`` and ``permissions`` when it
 # answers, which is the shape a caller that learned groups elsewhere expects.
 #
 # ``user_id`` on the membership table is a Better Auth id — the ``id`` of a
-# row in ``frontend."user"``, which Prisma owns. Deliberately not a foreign
+# row in ``auto_ontology_frontend."user"``, which Prisma owns. Deliberately not a foreign
 # key, for the same reason ``tag.created_by`` is not one: that table is in a
 # schema Alembic does not manage, so there is nothing here to reference. A
 # deleted account can therefore leave a membership behind. Reads still return

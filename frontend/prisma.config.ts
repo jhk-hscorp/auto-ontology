@@ -22,12 +22,12 @@ export default defineConfig({
 		path: 'prisma/migrations',
 	},
 	datasource: {
-		// `?schema=frontend` is load-bearing. Prisma issues unqualified DDL and
+		// `?schema=auto_ontology_frontend` is load-bearing. Prisma issues unqualified DDL and
 		// lets the connection's search_path decide where it lands; without this
 		// the tables follow the server default, which resolves `"$user"` to the
 		// `auto_ontology` schema because the role is also called `auto_ontology`.
 		// Credentials are percent-encoded so a password with `@`, `:`, `/` or a
 		// space doesn't split the URL.
-		url: `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}?schema=frontend${sslParam}`,
+		url: `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}?schema=auto_ontology_frontend${sslParam}`,
 	},
 });

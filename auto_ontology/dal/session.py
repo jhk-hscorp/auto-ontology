@@ -121,7 +121,7 @@ def get_engine() -> Engine:
             # schemas on this server.
             #
             # The other schemas in the database are reached by owners that name
-            # theirs explicitly -- Prisma through `?schema=frontend` in its own
+            # theirs explicitly -- Prisma through `?schema=auto_ontology_frontend` in its own
             # URL, langchain_postgres through the `vdb` it is handed. Neither
             # goes through this engine.
             connect_args={

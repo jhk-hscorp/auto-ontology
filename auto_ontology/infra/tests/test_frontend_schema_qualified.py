@@ -135,7 +135,7 @@ def test_prisma_table_list_matches_the_prisma_schema() -> None:
 
 
 def test_all_prisma_models_declare_the_frontend_schema() -> None:
-    """Every model must carry @@schema("frontend").
+    """Every model must carry @@schema("auto_ontology_frontend").
 
     A model without it lands wherever Prisma's default points, which is how the
     tables would drift back apart.

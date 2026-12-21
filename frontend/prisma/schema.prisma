@@ -2,14 +2,14 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// `frontend` only, and deliberately: `db push` reconciles every schema listed
+// `auto_ontology_frontend` only, and deliberately: `db push` reconciles every schema listed
 // here against this file, so naming `public` would hand Prisma authority over
 // Auto Ontology's own tables — it proposed dropping `alembic_version` the moment it was
 // added. Auto Ontology's schema is Alembic's (see `auto_ontology/dal/schema.py`), and the two stay
 // out of each other's way by each listing only what it owns.
 datasource db {
   provider = "postgresql"
-  schemas  = ["frontend"]
+  schemas  = ["auto_ontology_frontend"]
 }
 
 generator client {
@@ -28,7 +28,7 @@ model Conversation {
 
   @@index([user_id])
   @@map("conversations")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model Message {
@@ -46,7 +46,7 @@ model Message {
 
   @@index([conversation_id, created_at])
   @@map("messages")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model Prompt {
@@ -54,7 +54,7 @@ model Prompt {
   content String @default("")
 
   @@map("prompts")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 // Generic key/value application settings (e.g. feature flags). Read by the
@@ -74,7 +74,7 @@ model Configuration {
   updated_at DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("configurations")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model Acronym {
@@ -85,7 +85,7 @@ model Acronym {
   updated_at  DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("acronyms")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model ConversationAnalytics {
@@ -104,7 +104,7 @@ model ConversationAnalytics {
 
   @@index([user_id])
   @@map("conversation_analytics")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 // Auto generated from https://better-auth.com/docs/concepts/database#generating-schema
@@ -137,7 +137,7 @@ model User {
 
   @@unique([email])
   @@map("user")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model Session {
@@ -157,7 +157,7 @@ model Session {
   @@unique([token])
   @@index([userId])
   @@map("session")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model Account {
@@ -178,7 +178,7 @@ model Account {
 
   @@index([userId])
   @@map("account")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model Verification {
@@ -191,7 +191,7 @@ model Verification {
 
   @@index([identifier])
   @@map("verification")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model SsoProvider {
@@ -207,7 +207,7 @@ model SsoProvider {
 
   @@unique([providerId])
   @@map("ssoProvider")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 // API tokens for machine-to-machine access (scripts, CI, notebooks). Owned and
@@ -254,7 +254,7 @@ model Apikey {
   @@index([referenceId])
   @@index([key])
   @@map("apikey")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 // OAuth tables owned by Better Auth 1.7's `mcp` plugin (via
@@ -270,7 +270,7 @@ model Apikey {
 // A client that registers itself has no owning user, so `userId` is optional —
 // a dynamically registered MCP client belongs to no one until someone consents.
 //
-// These sit in `frontend` with the rest of Better Auth. `public` is Alembic's
+// These sit in `auto_ontology_frontend` with the rest of Better Auth. `public` is Alembic's
 // (see `auto_ontology/dal/schema.py`); listing it on the datasource would let Prisma
 // propose dropping Auto Ontology tables.
 model OauthClient {
@@ -319,7 +319,7 @@ model OauthClient {
 
   @@index([userId])
   @@map("oauthClient")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model OauthResource {
@@ -345,7 +345,7 @@ model OauthResource {
   clients OauthClientResource[]
 
   @@map("oauthResource")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model OauthClientResource {
@@ -361,7 +361,7 @@ model OauthClientResource {
   @@index([clientId])
   @@index([resourceId])
   @@map("oauthClientResource")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model OauthRefreshToken {
@@ -394,7 +394,7 @@ model OauthRefreshToken {
   @@index([userId])
   @@index([authorizationCodeId])
   @@map("oauthRefreshToken")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model OauthAccessToken {
@@ -424,7 +424,7 @@ model OauthAccessToken {
   @@index([authorizationCodeId])
   @@index([refreshId])
   @@map("oauthAccessToken")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model OauthConsent {
@@ -443,7 +443,7 @@ model OauthConsent {
   @@index([clientId])
   @@index([userId])
   @@map("oauthConsent")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 model OauthClientAssertion {
@@ -451,7 +451,7 @@ model OauthClientAssertion {
   expiresAt DateTime
 
   @@map("oauthClientAssertion")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }
 
 // Email-bound invite links. `token` is the path secret while the invite is
@@ -475,5 +475,5 @@ model Invitation {
   @@index([email])
   @@index([user_id])
   @@map("invitations")
-  @@schema("frontend")
+  @@schema("auto_ontology_frontend")
 }

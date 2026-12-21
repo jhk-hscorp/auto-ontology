@@ -874,7 +874,7 @@ def upgrade() -> None:
     )
     # `created_by` / `modified_by` / `tagged_by` hold the Better Auth user ids
     # the Next.js gateway forwards. Not foreign keys: the accounts live in
-    # `frontend."user"`, which Alembic does not manage, and a tag or rule has to
+    # `auto_ontology_frontend."user"`, which Alembic does not manage, and a tag or rule has to
     # outlive the account that made it.
     op.create_table(
         "tag",

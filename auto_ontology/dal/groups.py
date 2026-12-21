@@ -4,7 +4,7 @@
 
 """User groups and the accounts that belong to them.
 
-Accounts themselves stay in Prisma's ``frontend."user"`` table. This module
+Accounts themselves stay in Prisma's ``auto_ontology_frontend."user"`` table. This module
 reads that table and writes only ``user_group`` / ``user_group__member``,
 which Alembic owns. A membership stores the Better Auth id with no foreign
 key — see the comment on those tables in ``auto_ontology/dal/schema.py``.
