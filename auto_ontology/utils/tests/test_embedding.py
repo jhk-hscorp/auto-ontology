@@ -109,6 +109,48 @@ def test_the_request_carries_the_nvidia_fields(endpoint, input_type: str) -> Non
     }
 
 
+@pytest.mark.parametrize(
+    "endpoint_url",
+    [
+        "https://example-resource.services.ai.azure.com/openai/v1",
+        "https://example-resource.openai.azure.com/openai/v1/",
+    ],
+)
+def test_an_azure_endpoint_asks_for_the_store_width(
+    endpoint, endpoint_url: str
+) -> None:
+    seen = endpoint(_ok)
+
+    embed_texts(
+        ["orders"],
+        _params(embed_invoke_url=endpoint_url, model_name="text-embedding-3-large"),
+        "passage",
+    )
+
+    [request] = seen
+    body = json.loads(request.content)
+    assert body["dimensions"] == 2048
+    # Azure accepted the NVIDIA fields on a live deployment, so they stay.
+    assert body["input_type"] == "passage"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://embed.example/v1",
+        "https://azure.example.com/v1",
+        "https://azure.com.example/v1",
+    ],
+)
+def test_only_azure_hosts_get_dimensions(endpoint, url: str) -> None:
+    seen = endpoint(_ok)
+
+    embed_texts(["orders"], _params(embed_invoke_url=url), "passage")
+
+    [request] = seen
+    assert "dimensions" not in json.loads(request.content)
+
+
 @pytest.mark.parametrize("input_type", ["passage", "query"])
 def test_a_model_that_ignores_input_type_gets_it_as_a_text_prefix(
     endpoint, input_type: str

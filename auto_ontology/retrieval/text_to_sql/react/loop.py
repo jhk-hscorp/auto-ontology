@@ -68,7 +68,7 @@ from auto_ontology.retrieval.text_to_sql.react.catalog import retrieve
 from auto_ontology.retrieval.text_to_sql.react.requirements import (
     requirements_rejection,
 )
-from auto_ontology.utils.llm_invoke import invoke_with_retry
+from auto_ontology.utils.llm_invoke import _response_text, invoke_with_retry
 from auto_ontology.retrieval.text_to_sql.react.run_sql import (
     check_query,
     connector_for,
@@ -573,7 +573,10 @@ def run_episode(
         trajectory.append(
             {
                 "role": "ai",
-                "content": _clip(str(reply.content or ""), _TRAJECTORY_TEXT_CHARS),
+                "content": _clip(
+                    _response_text(reply) if reply.content else "",
+                    _TRAJECTORY_TEXT_CHARS,
+                ),
                 "tool_calls": [
                     {"name": c["name"], "args": c["args"]} for c in tool_calls
                 ],

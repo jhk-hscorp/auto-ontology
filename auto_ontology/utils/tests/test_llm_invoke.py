@@ -659,3 +659,45 @@ def test_other_clients_keep_with_structured_output() -> None:
     assert result == _GuidedAnswer(name="x")
     llm.with_structured_output.assert_called_once()
     assert not llm.bind.called
+
+
+def test_an_azure_endpoint_uses_the_responses_api_with_the_deployment_name() -> None:
+    from langchain_openai import ChatOpenAI
+
+    client = llm_invoke._build_client(
+        model="gpt-6-luna",
+        api_key="sk-test",
+        base_url="https://example-resource.services.ai.azure.com/openai/v1/",
+        temperature=0.0,
+        max_tokens=512,
+    )
+
+    assert isinstance(client, ChatOpenAI)
+    assert client.model_name == "gpt-6-luna"
+    assert client.use_responses_api is True
+    assert client.max_tokens == 512
+
+
+def test_the_gateway_prefix_is_dropped_on_azure() -> None:
+    client = llm_invoke._build_client(
+        model="azure/gpt-6-luna",
+        api_key="sk-test",
+        base_url="https://example-resource.openai.azure.com/openai/v1/",
+        temperature=0.0,
+        max_tokens=512,
+    )
+
+    assert client.model_name == "gpt-6-luna"
+
+
+def test_the_gateway_keeps_its_prefixed_model_and_chat_route() -> None:
+    client = llm_invoke._build_client(
+        model="azure/anthropic/claude-opus-5-5",
+        api_key="sk-test",
+        base_url="https://inference-api.nvidia.com/v1",
+        temperature=0.0,
+        max_tokens=512,
+    )
+
+    assert client.model_name == "azure/anthropic/claude-opus-5-5"
+    assert client.use_responses_api is not True

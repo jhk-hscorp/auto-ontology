@@ -71,3 +71,17 @@ def test_an_explicit_setting_wins_over_the_default(
     clean_env.setenv("REASONING_MODEL", "nvidia/some-other-model")
 
     assert model_config.resolve("REASONING", "MODEL") == "nvidia/some-other-model"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://example-resource.services.ai.azure.com/openai/v1/", True),
+        ("https://example-resource.openai.azure.com/openai/v1", True),
+        ("https://integrate.api.nvidia.com/v1", False),
+        ("https://azure.example.com/v1", False),
+        ("https://example-resource.services.ai.azure.com.evil.example/v1", False),
+    ],
+)
+def test_is_azure_endpoint_matches_only_azure_hosts(url: str, expected: bool) -> None:
+    assert model_config.is_azure_endpoint(url) is expected

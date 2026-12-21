@@ -18,7 +18,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from auto_ontology.utils.model_config import resolve
+from auto_ontology.utils.model_config import is_azure_endpoint, resolve
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +224,26 @@ def _build_client(
     OpenAI-family models (``openai/``, ``azure/``, ``aws/`` prefixes) go through
     ``ChatOpenAI``, which supports structured output. Everything else uses
     ``ChatNVIDIA``.
+
+    An Azure AI Foundry endpoint is different: its model is the deployment name
+    (no gateway prefix), and it is called on the Responses API. Function tools
+    are refused on ``chat/completions`` unless reasoning is off, and the agent
+    needs tools with reasoning on.
     """
+    if is_azure_endpoint(base_url):
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=model.removeprefix("azure/"),
+            api_key=api_key,
+            base_url=base_url,
+            use_responses_api=True,
+            # temperature omitted for the same reason as the branch below.
+            max_tokens=max_tokens,
+            timeout=LLM_INVOKE_TIMEOUT_S,
+            max_retries=0,
+        )
+
     if model.startswith(("openai/", "azure/", "aws/")):
         from langchain_openai import ChatOpenAI
 

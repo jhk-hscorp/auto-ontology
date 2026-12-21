@@ -21,6 +21,7 @@ applies to the same triplet.
 from __future__ import annotations
 
 import os
+from urllib.parse import urlparse
 
 # Built-in endpoint/model defaults, selected by the triplet's API key prefix.
 # Keyed by ``<PREFIX>_<FIELD>``. API keys are intentionally absent (they have no
@@ -98,3 +99,13 @@ def resolve(prefix: str, field: str) -> str:
     """
     key = f"{prefix}_{field}"
     return os.environ.get(key, "") or _default(field) or _builtin_default(prefix, key)
+
+
+#: Hosts of Azure AI Foundry and Azure OpenAI resources.
+_AZURE_HOST_SUFFIXES = (".services.ai.azure.com", ".openai.azure.com")
+
+
+def is_azure_endpoint(url: str) -> bool:
+    """Whether *url* points at an Azure AI Foundry or Azure OpenAI resource."""
+    host = (urlparse(url).hostname or "").lower()
+    return host.endswith(_AZURE_HOST_SUFFIXES)

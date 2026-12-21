@@ -30,9 +30,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal
 
 import httpx
-from openai import APIStatusError, Omit, OpenAI
+from openai import NOT_GIVEN, APIStatusError, Omit, OpenAI
 
-from auto_ontology.utils.model_config import resolve
+from auto_ontology.utils.model_config import is_azure_endpoint, resolve
 from auto_ontology.vdb.records import write_embedded_rows
 
 if TYPE_CHECKING:
@@ -143,6 +143,11 @@ def get_embed_params() -> EmbedParams:
 # only sends none when the header is omitted per request.
 _NO_AUTH = {"Authorization": Omit()}
 
+#: Width of the store's embedding column (``vdb/postgres.py``, ``vector_size``).
+#: Azure's text-embedding-3 models return 3072 unless asked for less, and a
+#: vector of any other width is refused by pgvector, so Azure is asked for this.
+_AZURE_DIMENSIONS = 2048
+
 _clients: dict[tuple[str, str], OpenAI] = {}
 _clients_lock = threading.Lock()
 
@@ -212,12 +217,16 @@ def embed_texts(
         client = client.with_options(max_retries=retries)
     batches = list(itertools.batched(to_send, max(1, params.inference_batch_size)))
     prefix = _text_prefix(params.model_name, input_type)
+    dimensions = (
+        _AZURE_DIMENSIONS if is_azure_endpoint(params.embed_invoke_url) else NOT_GIVEN
+    )
 
     def _embed_batch(indices: tuple[int, ...]) -> None:
         response = client.embeddings.create(
             model=params.model_name,
             input=[prefix + stripped[i] for i in indices],
             encoding_format="float",
+            dimensions=dimensions,
             extra_body={
                 "input_type": input_type,
                 "truncate": "END",
