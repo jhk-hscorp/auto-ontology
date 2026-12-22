@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def refresh_catalog_embeddings(node_ids: list[str]) -> None:
-    """Delete stale VDB rows, re-embed, and append Table/Column rows."""
+    """Re-embed the Table/Column rows of *node_ids* and replace their stored rows."""
     unique_ids = set(dict.fromkeys(node_ids))
 
     # CatalogEmbeddingRowsOp builds a column's row only under its table, so a
@@ -67,7 +67,12 @@ def refresh_catalog_embeddings(node_ids: list[str]) -> None:
     stamp_embed_model(records, params)
     rows = embed_rows(records, params, what="tabular")
 
+    # Same order as the catalog sync: the new rows are written first, and only
+    # then are the rows read here deleted. A failed write leaves each node with
+    # the rows it had. The write is an upsert, so a new row that takes a node's
+    # derived id replaces the old copy there instead of being spared as a
+    # superseded row.
     vdb = get_data_vdb()
-    for nid in unique_ids:
-        vdb.delete_by_id(nid)
-    write_embedded_rows(vdb, rows)
+    superseded = {nid: vdb.row_ids_for_node(nid) for nid in unique_ids}
+    write_embedded_rows(vdb, rows, upsert=True)
+    vdb.delete_superseded(superseded)
