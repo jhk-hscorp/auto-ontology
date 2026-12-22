@@ -44,6 +44,7 @@ import jpype
 import pandas as pd
 
 from auto_ontology.catalog.constants import TableTypes
+from auto_ontology.catalog.extract import IncompleteCatalogExtractionError
 from auto_ontology.connectors.base import SQLDatabase, StatementTimeout
 
 logger = logging.getLogger(__name__)
@@ -353,6 +354,51 @@ class TiberoDatabase(SQLDatabase):
             if _visible(schema) and name and kind in ("TABLE", "VIEW")
         )
 
+    def _describable_rows(self, connection: Any) -> list[tuple[str, str, str]]:
+        """Return the visible relations that JDBC can describe, dropping the rest.
+
+        A relation listed with no columns breaks the contract enforced by
+        :func:`auto_ontology.catalog.extract._validate_relation_column_coverage`.
+        Tibero produces these for views whose definitions are invalid: the
+        dictionary still holds their text, but JDBC returns no columns for them.
+        They are dropped here, from tables and views alike, with a warning. If
+        every listed relation is undescribable the cause is scope-wide (a dead
+        session, a revoked grant), so that is raised instead of ingesting an
+        empty catalog, as the Kyuubi connector does.
+
+        Nothing is cached, so this reads the column metadata once per call.
+        """
+        listed = self._table_rows(connection)
+        metadata = connection.jconn.getMetaData()
+        described = {
+            (schema, name)
+            for schema, name in _drain(
+                metadata.getColumns(None, None, "%", "%"),
+                lambda rs: (rs.getString("TABLE_SCHEM"), rs.getString("TABLE_NAME")),
+            )
+            if _visible(schema)
+        }
+        kept = [row for row in listed if (row[0], row[1]) in described]
+        skipped = [
+            f"{schema}.{name}"
+            for schema, name, _kind in listed
+            if (schema, name) not in described
+        ]
+        if skipped and not kept:
+            raise IncompleteCatalogExtractionError(
+                f"Tibero listed {len(skipped)} relation(s) and could not describe "
+                f"any of them: {', '.join(skipped[:10])}"
+                f"{'' if len(skipped) <= 10 else f' (+{len(skipped) - 10} more)'}. "
+                "Refusing to ingest an empty catalog."
+            )
+        if skipped:
+            logger.warning(
+                "Skipped %d Tibero relation(s) whose columns could not be read: %s",
+                len(skipped),
+                ", ".join(skipped),
+            )
+        return kept
+
     def get_tables(self) -> pd.DataFrame:
         with self._connection() as connection:
             rows = [
@@ -361,7 +407,7 @@ class TiberoDatabase(SQLDatabase):
                     name,
                     TableTypes.VIEW if kind == "VIEW" else TableTypes.BASE_TABLE,
                 )
-                for schema, name, kind in self._table_rows(connection)
+                for schema, name, kind in self._describable_rows(connection)
             ]
         return pd.DataFrame(rows, columns=["table_schema", "table_name", "table_type"])
 
@@ -401,6 +447,10 @@ class TiberoDatabase(SQLDatabase):
 
     def get_views(self) -> pd.DataFrame:
         with self._connection() as connection:
+            kept = {
+                (schema, name)
+                for schema, name, _kind in self._describable_rows(connection)
+            }
             statement = connection.jconn.createStatement()
             try:
                 rows = _drain(
@@ -414,7 +464,7 @@ class TiberoDatabase(SQLDatabase):
             finally:
                 statement.close()
         frame = pd.DataFrame(
-            [row for row in rows if _visible(row[0])],
+            [row for row in rows if _visible(row[0]) and (row[0], row[1]) in kept],
             columns=["table_schema", "table_name", "view_definition"],
         )
         return frame.sort_values(["table_schema", "table_name"]).reset_index(drop=True)

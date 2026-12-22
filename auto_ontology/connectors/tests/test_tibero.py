@@ -14,12 +14,14 @@ and integer results only.
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 
+from auto_ontology.catalog.extract import IncompleteCatalogExtractionError
 from auto_ontology.connectors import tibero
 from auto_ontology.connectors.base import StatementTimeout
 from auto_ontology.connectors.connection_string_factory import build_connection_string
@@ -427,6 +429,18 @@ def test_statement_that_finishes_within_the_cap_is_not_cancelled(
 # ---------------------------------------------------------------------------
 
 
+def _described(schema: str, table: str) -> dict[str, Any]:
+    """One JDBC column row, enough for the connector to describe the relation."""
+    return {
+        "TABLE_SCHEM": schema,
+        "TABLE_NAME": table,
+        "COLUMN_NAME": "ID",
+        "TYPE_NAME": "NUMBER",
+        "IS_NULLABLE": "NO",
+        "ORDINAL_POSITION": 1,
+    }
+
+
 def test_get_tables_maps_jdbc_types_and_drops_system_schemas(
     driver: FakeDriver,
 ) -> None:
@@ -448,6 +462,7 @@ def test_get_tables_maps_jdbc_types_and_drops_system_schemas(
             "TABLE_TYPE": "VIEW",
         },
     ]
+    driver.columns = [_described("APP", "ORDERS"), _described("APP", "V_ORDERS")]
 
     frame = TiberoDatabase(URL).get_tables()
 
@@ -558,15 +573,61 @@ def test_get_fks_maps_imported_keys_onto_the_contract(driver: FakeDriver) -> Non
 
 
 def test_get_views_reads_definitions_from_the_dictionary(driver: FakeDriver) -> None:
+    driver.tables = [
+        {"TABLE_SCHEM": "APP", "TABLE_NAME": "V_ORDERS", "TABLE_TYPE": "VIEW"},
+    ]
     driver.views = [
         ("APP", "V_ORDERS", "SELECT ID FROM ORDERS"),
         ("SYS", "X", "SELECT 1"),
     ]
+    driver.columns = [_described("APP", "V_ORDERS")]
 
     frame = TiberoDatabase(URL).get_views()
 
     assert frame.values.tolist() == [["APP", "V_ORDERS", "SELECT ID FROM ORDERS"]]
     assert any("ALL_VIEWS" in sql for sql in driver.executed)
+
+
+def test_relations_without_columns_are_dropped_from_tables_and_views(
+    driver: FakeDriver, caplog: pytest.LogCaptureFixture
+) -> None:
+    # V_BROKEN is a view with an invalid definition. The dictionary still lists
+    # it, but JDBC returns no columns for it, so it must not reach the catalog.
+    driver.tables = [
+        {"TABLE_SCHEM": "APP", "TABLE_NAME": "ORDERS", "TABLE_TYPE": "TABLE"},
+        {"TABLE_SCHEM": "APP", "TABLE_NAME": "V_ORDERS", "TABLE_TYPE": "VIEW"},
+        {"TABLE_SCHEM": "APP", "TABLE_NAME": "V_BROKEN", "TABLE_TYPE": "VIEW"},
+    ]
+    driver.columns = [_described("APP", "ORDERS"), _described("APP", "V_ORDERS")]
+    driver.views = [
+        ("APP", "V_ORDERS", "SELECT ID FROM ORDERS"),
+        ("APP", "V_BROKEN", "SELECT X FROM GONE"),
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="auto_ontology.connectors.tibero"):
+        tables = TiberoDatabase(URL).get_tables()
+        views = TiberoDatabase(URL).get_views()
+
+    assert tables.values.tolist() == [
+        ["APP", "ORDERS", "base table"],
+        ["APP", "V_ORDERS", "view"],
+    ]
+    assert views.values.tolist() == [["APP", "V_ORDERS", "SELECT ID FROM ORDERS"]]
+    assert "APP.V_BROKEN" in caplog.text
+
+
+def test_refuses_to_ingest_when_no_listed_relation_can_be_described(
+    driver: FakeDriver,
+) -> None:
+    # A dead session or a revoked grant fails every column lookup alike. That must
+    # not become an empty catalog that looks like a database with nothing in it.
+    driver.tables = [
+        {"TABLE_SCHEM": "APP", "TABLE_NAME": "V_BROKEN", "TABLE_TYPE": "VIEW"},
+    ]
+    driver.columns = []
+
+    with pytest.raises(IncompleteCatalogExtractionError, match="could not describe"):
+        TiberoDatabase(URL).get_tables()
 
 
 def test_get_queries_is_empty_because_tibero_history_needs_privileges(
