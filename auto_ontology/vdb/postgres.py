@@ -13,6 +13,7 @@ column so it can be used as a delete/search filter.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import threading
@@ -32,6 +33,11 @@ logger = logging.getLogger(__name__)
 
 _DATABASE_METADATA_COLUMN = "database_name"
 _LABEL_METADATA_COLUMN = "label"
+
+# A failed batch write is retried this many times in all, and only for an upsert,
+# which is safe to repeat. The delay grows by one step per attempt.
+_WRITE_ATTEMPTS = 3
+_WRITE_RETRY_DELAY_S = 5.0
 #: ``PGVectorStore``'s default, which ``_get_store`` does not override.
 _CONTENT_COLUMN = "content"
 
@@ -64,6 +70,75 @@ def _row_id(metadata: dict[str, Any]) -> str | None:
     if not record_id.strip():
         return None
     return str(uuid.uuid5(_ROW_ID_NAMESPACE, record_id))
+
+
+def _pop_metadata_columns(metadata: dict[str, Any]) -> tuple[Any, Any]:
+    """Remove the two metadata columns from *metadata* and return their values.
+
+    A missing key leaves its column NULL. A dict value is stored as JSON text,
+    as ``PGVectorStore`` stores it.
+    """
+    values: list[Any] = []
+    for column in (_DATABASE_METADATA_COLUMN, _LABEL_METADATA_COLUMN):
+        if column in metadata:
+            value = metadata.pop(column)
+            values.append(json.dumps(value) if isinstance(value, dict) else value)
+        else:
+            values.append(None)
+    return values[0], values[1]
+
+
+def _row_values(
+    document: Document, embedding: list[float], *, upsert: bool
+) -> tuple[Any, ...]:
+    """One row in the layout ``PGVectorStore`` writes: id, content, vector, columns, JSON."""
+    metadata = dict(document.metadata)
+    row_id = _row_id(metadata) if upsert else None
+    database_name, label = _pop_metadata_columns(metadata)
+    return (
+        row_id or str(uuid.uuid4()),
+        document.page_content,
+        str([float(value) for value in embedding]),
+        database_name,
+        label,
+        json.dumps(metadata),
+    )
+
+
+def _insert_statement(
+    schema: str,
+    table: str,
+    rows: list[tuple[Any, ...]],
+    *,
+    upsert: bool,
+) -> tuple[sql.Composable, list[Any]]:
+    """One multi-row INSERT for *rows*, with the upsert clause when *upsert* is set.
+
+    The values are sent as text and Postgres infers each column's type from the
+    table, so the same statement works whether ``embedding`` is ``vector`` or
+    ``halfvec``.
+    """
+    one_row = sql.SQL("(%s, %s, %s, %s, %s, %s)")
+    statement = sql.SQL(
+        "INSERT INTO {table} (langchain_id, content, embedding, {database}, {label}, "
+        "langchain_metadata) VALUES {values}"
+    ).format(
+        table=sql.Identifier(schema, table),
+        database=sql.Identifier(_DATABASE_METADATA_COLUMN),
+        label=sql.Identifier(_LABEL_METADATA_COLUMN),
+        values=sql.SQL(", ").join(one_row for _ in rows),
+    )
+    if upsert:
+        statement = statement + sql.SQL(
+            " ON CONFLICT (langchain_id) DO UPDATE SET "
+            "content = EXCLUDED.content, "
+            "embedding = EXCLUDED.embedding, "
+            "database_name = EXCLUDED.database_name, "
+            "label = EXCLUDED.label, "
+            "langchain_metadata = EXCLUDED.langchain_metadata"
+        )
+    params = [value for row in rows for value in row]
+    return statement, params
 
 
 class _UnusableEmbeddings(Embeddings):
@@ -468,6 +543,63 @@ class PostgresVDB:
     # Read / write
     # ------------------------------------------------------------------
 
+    def _write_rows(
+        self,
+        documents: list[Document],
+        embeddings: list[list[float]],
+        *,
+        upsert: bool,
+    ) -> int:
+        """Write one batch as a single statement and return the rows it held.
+
+        ``PGVectorStore.add_embeddings`` is not used. It writes one row per
+        statement, each on its own pooled connection with its own commit, so
+        every row pays several round trips. Against Azure that measured about
+        160 ms a row, roughly four hours for the 90,000 rows of a full catalog.
+        Here a batch is one statement and one commit.
+
+        The layout matches the library's (see ``_row_values``). With *upsert* a
+        dropped connection is retried, since replaying the batch only replaces
+        the same rows. Without it each row gets a fresh id, so a retry could add
+        copies, and the batch is attempted once.
+        """
+        rows: dict[Any, tuple[Any, ...]] = {}
+        for document, embedding in zip(documents, embeddings):
+            row = _row_values(document, embedding, upsert=upsert)
+            # One statement cannot change the same row twice, so a repeated id in
+            # the batch keeps its last value, as sequential writes would.
+            rows[row[0]] = row
+        ordered = list(rows.values())
+        statement, params = _insert_statement(
+            self.schema_name, self.collection_name, ordered, upsert=upsert
+        )
+
+        attempts = _WRITE_ATTEMPTS if upsert else 1
+        for attempt in range(1, attempts):
+            try:
+                self._run_insert(statement, params)
+                return len(ordered)
+            except psycopg.OperationalError:
+                logger.warning(
+                    "PostgresVDB: writing %d rows to %s failed (attempt %d of %d); "
+                    "retrying",
+                    len(ordered),
+                    self.collection_name,
+                    attempt,
+                    attempts,
+                    exc_info=True,
+                )
+                time.sleep(_WRITE_RETRY_DELAY_S * attempt)
+        self._run_insert(statement, params)
+        return len(ordered)
+
+    def _run_insert(self, statement: sql.Composable, params: list[Any]) -> None:
+        """Run one batch statement on a fresh connection and commit it."""
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(statement, params)
+            conn.commit()
+
     def write_to_index(
         self,
         records: list,
@@ -509,20 +641,15 @@ class PostgresVDB:
             )
             return 0
 
-        store = self._get_store()
-        assert store is not None  # vector_size was provided
+        # Creates the table and its index on first use. The rows go in through
+        # _write_rows, not the store's add_embeddings.
+        self._get_store()
 
         inserted = 0
         for start in range(0, len(documents), batch_size):
             chunk_docs = documents[start : start + batch_size]
             chunk_embs = embeddings[start : start + batch_size]
-            store.add_embeddings(
-                texts=[d.page_content for d in chunk_docs],
-                embeddings=chunk_embs,
-                metadatas=[d.metadata for d in chunk_docs],
-                ids=[_row_id(d.metadata) for d in chunk_docs] if upsert else None,
-            )
-            inserted += len(chunk_docs)
+            inserted += self._write_rows(chunk_docs, chunk_embs, upsert=upsert)
 
         logger.info(
             "PostgresVDB.write_to_index: inserted %d rows into %s (skipped %d)",
@@ -683,6 +810,31 @@ class PostgresVDB:
                             (content, embed_model, row_id)
                         )
                 return rows
+
+    def row_ids_for_node(self, node_id: str) -> list[str]:
+        """The ids of every stored row for *node_id*, as text.
+
+        Read before a replacement is written, for :meth:`delete_superseded`,
+        which removes exactly these rows once the new one is in. Empty when the
+        collection does not exist yet.
+        """
+        if not self._table_exists():
+            return []
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(
+                        """
+                        SELECT langchain_id::text
+                        FROM {table}
+                        WHERE langchain_metadata ->> 'id' = %s
+                        """
+                    ).format(
+                        table=sql.Identifier(self.schema_name, self.collection_name)
+                    ),
+                    (node_id,),
+                )
+                return [row[0] for row in cur.fetchall()]
 
     def delete_by_ids(self, node_ids: list[str], batch_size: int = 1000) -> int:
         """Delete every row whose metadata ``id`` is among *node_ids*.
