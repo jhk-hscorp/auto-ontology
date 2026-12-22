@@ -30,13 +30,23 @@ FROM $BASE_IMG:$BASE_IMG_TAG AS base-node
 ARG NODE_MAJOR
 # The pinned base image predates later Ubuntu security fixes (libssl3, ...),
 # so apply them first; every later stage builds on this one.
-RUN apt-get update \
+# Optional corporate roots, as in the backend image: trusted before curl fetches
+# the NodeSource setup script, which fails behind TLS inspection otherwise.
+RUN --mount=type=secret,id=corp_ca,required=false \
+    apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && if [ -s /run/secrets/corp_ca ]; then \
+        cp /run/secrets/corp_ca /usr/local/share/ca-certificates/corp-root-ca.crt \
+        && update-ca-certificates; \
+    fi \
  && curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && apt-get purge -y --auto-remove curl gnupg \
  && rm -rf /var/lib/apt/lists/*
+# Node and npm ship their own root store and ignore the system one the corporate
+# root was added to, so point Node at the system bundle, which includes it.
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 
 ############################
 # Stage 1: deps

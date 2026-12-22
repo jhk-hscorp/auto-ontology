@@ -143,6 +143,8 @@ services:
       dockerfile: Dockerfile
       args:
         PYTHON_API_URL: ${PYTHON_API_URL:-http://auto-ontology:3001}
+      secrets:
+        - corp_ca
     image: auto-ontology-frontend:latest
     container_name: auto-ontology-frontend-migrate
     working_dir: /app/migrate
@@ -163,6 +165,8 @@ services:
       dockerfile: Dockerfile
       args:
         PYTHON_API_URL: ${PYTHON_API_URL:-http://auto-ontology:3001}
+      secrets:
+        - corp_ca
     image: auto-ontology-frontend:latest
     container_name: auto-ontology-frontend
     restart: unless-stopped
